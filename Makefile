@@ -1,9 +1,13 @@
 .PHONY: up down status logs provision test validate demo chaos-latency chaos-errors chaos-reset
 
 up:
-	docker compose up -d --build
+	docker build -t clab-cafeplanalto-router:latest ./routers
+	docker compose up -d --build --remove-orphans
+	@community="$${SNMP_COMMUNITY:-$$(sed -n 's/^SNMP_COMMUNITY=//p' .env 2>/dev/null | head -n 1)}"; \
+	sudo env SNMP_COMMUNITY="$${community:-labpublic}" containerlab deploy -t cafeplanalto.clab.yml
 
 down:
+	sudo containerlab destroy -t cafeplanalto.clab.yml
 	docker compose down
 
 status:
@@ -20,6 +24,7 @@ test:
 
 validate:
 	docker compose config -q
+	SNMP_COMMUNITY=labpublic containerlab deploy --dry-run -t cafeplanalto.clab.yml
 	python3 -m compileall -q app scripts zabbix/provision notifier tests
 
 demo:

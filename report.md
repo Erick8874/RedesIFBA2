@@ -7,7 +7,7 @@
 
 ## 1. Resumo executivo
 
-A proposta reproduz a matriz, a filial e a loja virtual da Café Planalto em contêineres Docker Compose. O caminho da filial até a loja passa por dois roteadores Linux e por uma WAN `10.0.0.0/30`, com rotas estáticas. A loja tem Nginx, API FastAPI e PostgreSQL. O cliente de carga e a sonda Blackbox ficam na filial para observar a disponibilidade e a latência do ponto de vista do usuário remoto.
+A proposta reproduz a matriz, a filial e a loja virtual da Café Planalto em contêineres Docker. O Containerlab descreve e conecta os roteadores Linux; o Docker Compose gerencia a loja, os bancos e a observabilidade e cria as bridges compartilhadas com a topologia. O caminho da filial até a loja passa por dois roteadores e por uma WAN `10.0.0.0/30`, com rotas estáticas. O cliente de carga e a sonda Blackbox ficam na filial para observar a disponibilidade e a latência do ponto de vista do usuário remoto.
 
 O Zabbix é usado prioritariamente para hosts, interfaces SNMP, ICMP, agentes e cenário web. Prometheus, Alertmanager, Grafana e Loki formam a plataforma de métricas, alertas, painéis e logs. As duas pilhas coletam do mesmo ambiente, mas com objetivos diferentes. Arquivos versionados descrevem infraestrutura, regras, provisionamento, dashboards e aplicação.
 
@@ -25,7 +25,7 @@ O Zabbix é usado prioritariamente para hosts, interfaces SNMP, ICMP, agentes e 
 | LAN Filial | `172.20.20.0/24` | gateway `.1`, carga `.20`, sonda `.30` |
 | Gerência fora de banda (roteadores) | `172.30.0.0/24` | r-matriz `.2`, r-filial `.3` |
 
-O Docker Compose precisa de um gateway em cada bridge. A bridge que transporta o enlace usa `10.0.0.0/29` no nível Docker; no startup, cada roteador substitui o endereço `/29` atribuído pelo Docker pelo endereço WAN `/30` da topologia lógica requerida. O restante do laboratório usa os endereços definidos no enunciado.
+As bridges Docker de serviços, gerência, filial e WAN têm nomes Linux curtos, para que o Containerlab conecte nelas as interfaces dos roteadores. Um container auxiliar mantém a bridge WAN presente, pois nenhum serviço da aplicação pertence a esse segmento. A WAN usa `10.0.0.0/29` no nível da bridge para acomodar o gateway Docker; as interfaces dos roteadores recebem os endereços da topologia lógica `10.0.0.1/30` e `10.0.0.2/30`. A rede OOB `172.31.0.0/24` é criada pelo Containerlab e dá aos roteadores os endereços de gerenciamento `.2` e `.3`.
 
 | Rota estática | Próximo salto | Configuração |
 |---|---|---|
@@ -50,7 +50,7 @@ O Nginx expõe a loja e encaminha para a API. A API usa FastAPI e um pool async 
 | `GET /metrics` | Exporta métricas Prometheus |
 | `POST /admin/caos` | Controla latência artificial e fração de respostas 500, protegido por token |
 
-As métricas incluem total e duração por rota/método/status, pedidos, faturamento e conexões em uso no pool. IDs de pedido/usuário não são labels. Logs são JSON em stdout e contêm horário UTC, nível, rota, status, duração e trace ID correlacionável quando o cabeçalho está presente. O cliente Python da filial executa uma mistura de catálogo e pedidos, a 8 requisições/segundo por padrão.
+As métricas incluem total e duração por rota/método/status, pedidos, faturamento e conexões em uso no pool. IDs de pedido/usuário não são labels. Logs são JSON em stdout e contêm horário UTC, nível, rota, status, duração e IDs de trace/span do contexto OpenTelemetry ativo. O trace ID é propagado por W3C Trace Context. O cliente Python da filial executa uma mistura de catálogo e pedidos, a 8 requisições/segundo por padrão.
 
 ## 4. Estratégia de observabilidade
 
@@ -64,7 +64,9 @@ O foco é disponibilidade e diagnóstico de rede/infraestrutura. ICMP e SNMP dis
 
 Prometheus coleta API, exporters de PostgreSQL e Nginx, node_exporter da VM, cAdvisor e sondas Blackbox do ponto de vista da filial (HTTP, DNS e ICMP). As regras são versionadas e usam `for` e severidade; uma recording rule de requisições/segundo alimenta o painel RED. Alertmanager agrupa notificações e encaminha ao notifier, que pode entregar a Telegram ou Discord quando a dupla configura os segredos locais. Com Telegram configurado, o provisionador cria também mídia e ação no Zabbix.
 
-O Grafana é provisionado por arquivos: painel USE da VM/containers/sondas, painel RED da API, painel de negócio e dois SLOs. Promtail lê os arquivos de log Docker do host e envia ao Loki. O painel RED oferece ligação de exploração para logs. A coleta usa labels de baixa cardinalidade.
+O Grafana é provisionado por arquivos: painel USE da VM/containers/sondas, painel RED da API, painel de negócio e dois SLOs. Promtail lê os arquivos de log Docker do host e envia ao Loki. A API exporta spans HTTP e chamadas PostgreSQL por OTLP para Tempo. A fonte Loki tem um campo derivado que abre o trace correspondente; assim, a investigação pode seguir de métricas para logs e traces. A coleta usa labels de baixa cardinalidade.
+
+**Validação de tracing (2026-12-02 UTC):** a busca do Tempo retornou o trace `36c6125f1b92468dbc4f1d42ffddbf76`, da operação `POST /pedidos`, com spans HTTP e SQL (`SELECT`, `INSERT` e `COMMIT`). A consulta correspondente no Loki, via proxy do Grafana, encontrou o log com o mesmo `trace_id`. Isso confirma a coleta de traces e a correlação log-trace; as métricas continuam disponíveis separadamente no Prometheus. Essa verificação não substitui as capturas nem os ensaios de falha ainda pendentes para a apresentação.
 
 ### 4.3 SLOs
 
@@ -99,17 +101,17 @@ Registrar timestamps de início, notificação, diagnóstico, recuperação e re
 | Aplicação | Cenário web e agentes/templates | Histograma RED, métricas de negócio, dashboards SLO e correlação com Loki |
 | Alertas | Adequado a eventos por host e supressão por dependências | Regras declarativas, agrupamento e rotas do Alertmanager; burn rate explícito |
 | Aprendizado | Conceitos centralizados em templates/itens e configuração da ferramenta | Requer PromQL, cardinalidade e composição de exporters; configuração como código facilita revisão |
-| Logs/traces | Logs não são o foco nativo desta implantação | Loki agrega logs; Tempo/OpenTelemetry não foi incluído nesta versão |
+| Logs/traces | Logs não são o foco nativo desta implantação | Loki agrega logs; Tempo recebe spans HTTP/PostgreSQL via OpenTelemetry e correlaciona pelo trace ID |
 | Recursos | Banco PostgreSQL do Zabbix e processos de servidor/frontend/agents | Prometheus, Loki, Grafana e exporters; retenção Prometheus limitada a sete dias |
 
 **Resultados quantitativos:** medir e preencher uso máximo de RAM/CPU (`docker stats` e node_exporter), tempo de detecção e tempo de provisionamento em uma VM com os recursos informados. Não há medições aqui porque o resultado depende do hardware e da execução da dupla.
 
 ## 7. Recomendação à diretoria
 
-Manter Zabbix como ferramenta operacional para disponibilidade de equipamentos, descoberta de interfaces, ICMP, SNMP, agentes e dependências de rede. Usar Prometheus/Grafana para métricas RED/USE, indicadores de negócio, SLOs, alertas por burn rate e visualização consolidada da jornada do cliente; manter Loki para investigação de logs. Os alertas devem representar sintomas acionáveis (loja fora, latência ou erro), enquanto os dados de infraestrutura apoiam a análise da causa.
+Manter Zabbix como ferramenta operacional para disponibilidade de equipamentos, descoberta de interfaces, ICMP, SNMP, agentes e dependências de rede. Usar Prometheus/Grafana para métricas RED/USE, indicadores de negócio, SLOs, alertas por burn rate e visualização consolidada da jornada do cliente; manter Loki para investigação de logs e Tempo para traces distribuídos. A correlação de trace ID liga o log da requisição aos spans HTTP e PostgreSQL. Os alertas devem representar sintomas acionáveis (loja fora, latência ou erro), enquanto os dados de infraestrutura apoiam a análise da causa.
 
 A operação deve revisar orçamento SLO e notificações periodicamente, limitar retenção conforme a capacidade e validar roteamento de cada coletor. O experimento deve ser refeito ao vivo depois que as falhas tiverem sido restauradas e os alertas resolvidos.
 
 ## 8. Reprodutibilidade
 
-O ambiente sobe com `docker compose up -d --build`, com configurações, regras, dashboards e provisionamento versionados. `docker compose down` preserva os volumes; parar/remover os volumes apaga o banco e o histórico e deve ser feito conscientemente. A equipe deve anexar ao relatório final capturas das páginas Targets, dashboards, mapa, cenário web, descoberta SNMP e notificações reais, além das medições e da tabela de ensaios preenchida.
+O ambiente sobe com `make up`: a imagem dos roteadores é construída, os serviços são iniciados pelo Compose e o Containerlab implanta roteadores e enlaces. Configurações, regras, dashboards e provisionamento são versionados. `make down` remove os nós Containerlab e para o Compose sem apagar volumes; remover os volumes apaga o banco e o histórico e deve ser feito conscientemente. A equipe deve anexar ao relatório final capturas das páginas Targets, dashboards, Explore (Loki e Tempo), mapa, cenário web, descoberta SNMP e notificações reais, além das medições e da tabela de ensaios preenchida.

@@ -1,0 +1,23 @@
+all:
+  vars:
+    # The generated inventory is assumed to be used from the clab host.
+    # Hence no http proxy should be used. Therefore we make sure the http
+    # module does not attempt using any global http proxy.
+    ansible_httpapi_use_proxy: false
+  children:
+    bridge:
+      hosts:
+        clab-cafeplanalto-cp-branch:
+          ansible_host: 
+        clab-cafeplanalto-cp-mgmt:
+          ansible_host: 
+        clab-cafeplanalto-cp-services:
+          ansible_host: 
+        clab-cafeplanalto-cp-wan:
+          ansible_host: 
+    linux:
+      hosts:
+        clab-cafeplanalto-r-filial:
+          ansible_host: 172.31.0.3
+        clab-cafeplanalto-r-matriz:
+          ansible_host: 172.31.0.2

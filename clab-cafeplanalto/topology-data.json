@@ -1,0 +1,314 @@
+{
+  "name": "cafeplanalto",
+  "type": "clab",
+  "clab": {
+    "config": {
+      "prefix": "clab",
+      "mgmt": {
+        "network": "clab-cafeplanalto-oob",
+        "bridge": "cp-oob",
+        "ipv4-subnet": "172.31.0.0/24",
+        "ipv4-gw": "172.31.0.254",
+        "external-access": true,
+        "ipam": {
+          "provider": "containerlab"
+        }
+      }
+    }
+  },
+  "ssh-pub-keys": [],
+  "nodes": {
+    "cp-branch": {
+      "index": "0",
+      "shortname": "cp-branch",
+      "longname": "clab-cafeplanalto-cp-branch",
+      "fqdn": "cp-branch.cafeplanalto.io",
+      "group": "",
+      "labdir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/cp-branch",
+      "kind": "bridge",
+      "image": "",
+      "mgmt-net": "clab-cafeplanalto-oob",
+      "mgmt-intf": "",
+      "mgmt-ipv4-address": "",
+      "mgmt-ipv4-prefix-length": 0,
+      "mgmt-ipv6-address": "",
+      "mgmt-ipv6-prefix-length": 0,
+      "mac-address": "",
+      "labels": {
+        "clab-git-branch": "main",
+        "clab-git-hash": "d790906",
+        "clab-mgmt-net-bridge": "cp-oob",
+        "clab-node-group": "",
+        "clab-node-kind": "bridge",
+        "clab-node-lab-dir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/cp-branch",
+        "clab-node-longname": "clab-cafeplanalto-cp-branch",
+        "clab-node-name": "cp-branch",
+        "clab-node-type": "",
+        "clab-owner": "erick",
+        "clab-topo-file": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/cafeplanalto.clab.yml",
+        "containerlab": "cafeplanalto"
+      },
+      "port-bindings": [
+      ]
+    },
+    "cp-mgmt": {
+      "index": "1",
+      "shortname": "cp-mgmt",
+      "longname": "clab-cafeplanalto-cp-mgmt",
+      "fqdn": "cp-mgmt.cafeplanalto.io",
+      "group": "",
+      "labdir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/cp-mgmt",
+      "kind": "bridge",
+      "image": "",
+      "mgmt-net": "clab-cafeplanalto-oob",
+      "mgmt-intf": "",
+      "mgmt-ipv4-address": "",
+      "mgmt-ipv4-prefix-length": 0,
+      "mgmt-ipv6-address": "",
+      "mgmt-ipv6-prefix-length": 0,
+      "mac-address": "",
+      "labels": {
+        "clab-git-branch": "main",
+        "clab-git-hash": "d790906",
+        "clab-mgmt-net-bridge": "cp-oob",
+        "clab-node-group": "",
+        "clab-node-kind": "bridge",
+        "clab-node-lab-dir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/cp-mgmt",
+        "clab-node-longname": "clab-cafeplanalto-cp-mgmt",
+        "clab-node-name": "cp-mgmt",
+        "clab-node-type": "",
+        "clab-owner": "erick",
+        "clab-topo-file": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/cafeplanalto.clab.yml",
+        "containerlab": "cafeplanalto"
+      },
+      "port-bindings": [
+      ]
+    },
+    "cp-services": {
+      "index": "2",
+      "shortname": "cp-services",
+      "longname": "clab-cafeplanalto-cp-services",
+      "fqdn": "cp-services.cafeplanalto.io",
+      "group": "",
+      "labdir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/cp-services",
+      "kind": "bridge",
+      "image": "",
+      "mgmt-net": "clab-cafeplanalto-oob",
+      "mgmt-intf": "",
+      "mgmt-ipv4-address": "",
+      "mgmt-ipv4-prefix-length": 0,
+      "mgmt-ipv6-address": "",
+      "mgmt-ipv6-prefix-length": 0,
+      "mac-address": "",
+      "labels": {
+        "clab-git-branch": "main",
+        "clab-git-hash": "d790906",
+        "clab-mgmt-net-bridge": "cp-oob",
+        "clab-node-group": "",
+        "clab-node-kind": "bridge",
+        "clab-node-lab-dir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/cp-services",
+        "clab-node-longname": "clab-cafeplanalto-cp-services",
+        "clab-node-name": "cp-services",
+        "clab-node-type": "",
+        "clab-owner": "erick",
+        "clab-topo-file": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/cafeplanalto.clab.yml",
+        "containerlab": "cafeplanalto"
+      },
+      "port-bindings": [
+      ]
+    },
+    "cp-wan": {
+      "index": "3",
+      "shortname": "cp-wan",
+      "longname": "clab-cafeplanalto-cp-wan",
+      "fqdn": "cp-wan.cafeplanalto.io",
+      "group": "",
+      "labdir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/cp-wan",
+      "kind": "bridge",
+      "image": "",
+      "mgmt-net": "clab-cafeplanalto-oob",
+      "mgmt-intf": "",
+      "mgmt-ipv4-address": "",
+      "mgmt-ipv4-prefix-length": 0,
+      "mgmt-ipv6-address": "",
+      "mgmt-ipv6-prefix-length": 0,
+      "mac-address": "",
+      "labels": {
+        "clab-git-branch": "main",
+        "clab-git-hash": "d790906",
+        "clab-mgmt-net-bridge": "cp-oob",
+        "clab-node-group": "",
+        "clab-node-kind": "bridge",
+        "clab-node-lab-dir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/cp-wan",
+        "clab-node-longname": "clab-cafeplanalto-cp-wan",
+        "clab-node-name": "cp-wan",
+        "clab-node-type": "",
+        "clab-owner": "erick",
+        "clab-topo-file": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/cafeplanalto.clab.yml",
+        "containerlab": "cafeplanalto"
+      },
+      "port-bindings": [
+      ]
+    },
+    "r-filial": {
+      "index": "4",
+      "shortname": "r-filial",
+      "longname": "clab-cafeplanalto-r-filial",
+      "fqdn": "r-filial.cafeplanalto.io",
+      "group": "",
+      "labdir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/r-filial",
+      "kind": "linux",
+      "image": "clab-cafeplanalto-router:latest",
+      "mgmt-net": "clab-cafeplanalto-oob",
+      "mgmt-intf": "",
+      "mgmt-ipv4-address": "172.31.0.3",
+      "mgmt-ipv4-prefix-length": 24,
+      "mgmt-ipv6-address": "",
+      "mgmt-ipv6-prefix-length": 0,
+      "mac-address": "",
+      "labels": {
+        "clab-git-branch": "main",
+        "clab-git-hash": "d790906",
+        "clab-mgmt-net-bridge": "cp-oob",
+        "clab-node-group": "",
+        "clab-node-kind": "linux",
+        "clab-node-lab-dir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/r-filial",
+        "clab-node-longname": "clab-cafeplanalto-r-filial",
+        "clab-node-name": "r-filial",
+        "clab-node-type": "",
+        "clab-owner": "erick",
+        "clab-topo-file": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/cafeplanalto.clab.yml",
+        "containerlab": "cafeplanalto"
+      },
+      "port-bindings": [
+        {
+          "host-ip": "",
+          "host-port": 0,
+          "port": 161,
+          "protocol": "udp"
+        }
+      ]
+    },
+    "r-matriz": {
+      "index": "5",
+      "shortname": "r-matriz",
+      "longname": "clab-cafeplanalto-r-matriz",
+      "fqdn": "r-matriz.cafeplanalto.io",
+      "group": "",
+      "labdir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/r-matriz",
+      "kind": "linux",
+      "image": "clab-cafeplanalto-router:latest",
+      "mgmt-net": "clab-cafeplanalto-oob",
+      "mgmt-intf": "",
+      "mgmt-ipv4-address": "172.31.0.2",
+      "mgmt-ipv4-prefix-length": 24,
+      "mgmt-ipv6-address": "",
+      "mgmt-ipv6-prefix-length": 0,
+      "mac-address": "",
+      "labels": {
+        "clab-git-branch": "main",
+        "clab-git-hash": "d790906",
+        "clab-mgmt-net-bridge": "cp-oob",
+        "clab-node-group": "",
+        "clab-node-kind": "linux",
+        "clab-node-lab-dir": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/clab-cafeplanalto/r-matriz",
+        "clab-node-longname": "clab-cafeplanalto-r-matriz",
+        "clab-node-name": "r-matriz",
+        "clab-node-type": "",
+        "clab-owner": "erick",
+        "clab-topo-file": "/home/erick/Documentos/IFBA/Redes2/Trabalho2/cafeplanalto.clab.yml",
+        "containerlab": "cafeplanalto"
+      },
+      "port-bindings": [
+        {
+          "host-ip": "",
+          "host-port": 0,
+          "port": 161,
+          "protocol": "udp"
+        }
+      ]
+    }
+  },
+  "links": [
+    {
+      "endpoints": {
+        "a": {
+          "node": "r-matriz",
+          "interface": "eth1",
+          "mac": "aa:c1:ab:14:1b:25",
+          "peer": "z"
+        },
+        "z": {
+          "node": "cp-wan",
+          "interface": "wan-rm",
+          "mac": "aa:c1:ab:23:0c:ed",
+          "peer": "a"
+        }
+      }
+    },
+    {
+      "endpoints": {
+        "a": {
+          "node": "r-filial",
+          "interface": "eth1",
+          "mac": "aa:c1:ab:95:a2:d8",
+          "peer": "z"
+        },
+        "z": {
+          "node": "cp-wan",
+          "interface": "wan-rf",
+          "mac": "aa:c1:ab:69:fc:35",
+          "peer": "a"
+        }
+      }
+    },
+    {
+      "endpoints": {
+        "a": {
+          "node": "r-matriz",
+          "interface": "eth2",
+          "mac": "aa:c1:ab:5e:2d:91",
+          "peer": "z"
+        },
+        "z": {
+          "node": "cp-services",
+          "interface": "svc-rm",
+          "mac": "aa:c1:ab:e4:07:b3",
+          "peer": "a"
+        }
+      }
+    },
+    {
+      "endpoints": {
+        "a": {
+          "node": "r-matriz",
+          "interface": "eth3",
+          "mac": "aa:c1:ab:b4:37:cb",
+          "peer": "z"
+        },
+        "z": {
+          "node": "cp-mgmt",
+          "interface": "mgmt-rm",
+          "mac": "aa:c1:ab:9a:68:91",
+          "peer": "a"
+        }
+      }
+    },
+    {
+      "endpoints": {
+        "a": {
+          "node": "r-filial",
+          "interface": "eth2",
+          "mac": "aa:c1:ab:e9:63:5d",
+          "peer": "z"
+        },
+        "z": {
+          "node": "cp-branch",
+          "interface": "branch-rf",
+          "mac": "aa:c1:ab:b3:91:0f",
+          "peer": "a"
+        }
+      }
+    }
+  ]
+}

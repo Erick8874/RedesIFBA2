@@ -1,4 +1,6 @@
 import asyncio
+import logging
+import re
 
 from pydantic import ValidationError
 import pytest
@@ -66,3 +68,26 @@ def test_metrics_endpoint_exports_required_series() -> None:
     assert "pedidos_criados_total" in response.text
     assert "pedidos_valor_reais_total" in response.text
     assert "db_pool_conexoes_em_uso" in response.text
+
+
+def test_http_logs_correlate_with_w3c_trace_context(caplog: pytest.LogCaptureFixture) -> None:
+    trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+    span_id = "00f067aa0ba902b7"
+    caplog.set_level(logging.INFO, logger="cafeplanalto.api")
+
+    response = asyncio.run(
+        make_request(
+            "GET",
+            "/ready",
+            headers={"traceparent": f"00-{trace_id}-{span_id}-01"},
+        )
+    )
+
+    request_log = next(
+        record
+        for record in caplog.records
+        if record.name == "cafeplanalto.api" and record.getMessage() == "Requisição HTTP"
+    )
+    assert response.status_code == 200
+    assert request_log.context["trace_id"] == trace_id
+    assert re.fullmatch(r"[0-9a-f]{16}", request_log.context["span_id"])

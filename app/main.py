@@ -15,6 +15,13 @@ from typing import Any
 import asyncpg
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.asyncpg import AsyncPGInstrumentor
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -47,6 +54,25 @@ DB_CONNECTIONS_IN_USE = Gauge(
 
 logger = logging.getLogger("cafeplanalto.api")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+
+
+def configure_tracing(app: FastAPI) -> TracerProvider:
+    provider = TracerProvider(
+        resource=Resource.create(
+            {"service.name": "cafeplanalto-api", "service.version": "1.0.0"}
+        )
+    )
+    endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+    if endpoint:
+        provider.add_span_processor(
+            BatchSpanProcessor(
+                OTLPSpanExporter(endpoint=endpoint, insecure=True),
+            )
+        )
+    trace.set_tracer_provider(provider)
+    FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
+    AsyncPGInstrumentor().instrument(tracer_provider=provider)
+    return provider
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -111,8 +137,12 @@ async def lifespan(app: FastAPI):
             ON CONFLICT (nome) DO NOTHING;
             """
         )
-    yield
-    await app.state.pool.close()
+    try:
+        yield
+    finally:
+        await app.state.pool.close()
+        app.state.tracer_provider.force_flush()
+        app.state.tracer_provider.shutdown()
 
 
 app = FastAPI(title="Café Planalto API", version="1.0.0", lifespan=lifespan)
@@ -135,14 +165,27 @@ def route_name(request: Request) -> str:
     return getattr(route, "path", request.url.path)
 
 
+def trace_log_context(request: Request) -> dict[str, str]:
+    span_context = trace.get_current_span().get_span_context()
+    if span_context.is_valid:
+        return {
+            "trace_id": f"{span_context.trace_id:032x}",
+            "span_id": f"{span_context.span_id:016x}",
+        }
+
+    trace_id = request.headers.get("x-trace-id")
+    if not trace_id:
+        traceparent = request.headers.get("traceparent", "")
+        parts = traceparent.split("-")
+        trace_id = parts[1] if len(parts) > 1 else ""
+    return {"trace_id": trace_id}
+
+
 @app.middleware("http")
 async def observe_requests(request: Request, call_next):
     started = time.perf_counter()
     status = 500
-    trace_id = request.headers.get("x-trace-id")
-    if not trace_id:
-        traceparent = request.headers.get("traceparent", "")
-        trace_id = traceparent.split("-")[1] if len(traceparent.split("-")) > 1 else None
+    tracing_context = trace_log_context(request)
     try:
         excluded = {"/health", "/metrics", "/admin/caos"}
         if request.url.path not in excluded:
@@ -174,7 +217,7 @@ async def observe_requests(request: Request, call_next):
                     "metodo": request.method,
                     "status": status,
                     "duracao_ms": round(elapsed * 1000, 3),
-                    "trace_id": trace_id,
+                    **tracing_context,
                 }
             },
         )
@@ -287,3 +330,6 @@ async def configure_chaos(
 @app.get("/ready", include_in_schema=False)
 async def ready() -> PlainTextResponse:
     return PlainTextResponse("ready")
+
+
+app.state.tracer_provider = configure_tracing(app)

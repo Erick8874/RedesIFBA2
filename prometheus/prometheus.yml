@@ -67,7 +67,7 @@ scrape_configs:
     params:
       module: [dns_cafeplanalto]
     static_configs:
-      - targets: ["loja.cafeplanalto.lab"]
+      - targets: ["172.20.10.10"]
         labels:
           origem: filial
           alvo: dns

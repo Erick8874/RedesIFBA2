@@ -4,7 +4,7 @@ Implementação do trabalho prático do PDF [Trabalho_Pratico_Monitoramento_Zabb
 
 ## O que está incluído
 
-- Topologia Docker Compose com roteadores Linux, WAN, LAN de serviços, LAN de gerência e LAN da filial. Rotas são aplicadas automaticamente ao subir o ambiente.
+- Topologia de roteadores Linux e enlaces descrita em Containerlab; Docker Compose gerencia a loja, bancos e observabilidade, e fornece bridges Linux às quais o Containerlab conecta os roteadores. Rotas são aplicadas automaticamente ao subir o ambiente.
 - Loja em três camadas: Nginx, API FastAPI instrumentada e PostgreSQL.
 - Endpoints `GET /produtos`, `POST /pedidos`, `GET /health`, `GET /metrics` e `POST /admin/caos`.
 - Logs JSON, métricas RED e de negócio, pool PostgreSQL e gerador contínuo de carga Python (8 req/s por padrão).
@@ -13,11 +13,14 @@ Implementação do trabalho prático do PDF [Trabalho_Pratico_Monitoramento_Zabb
 - Recording rule versionada para requisições/segundo, usada no painel RED.
 - Grafana provisionado por arquivos com painéis USE, RED, negócio, SLO e orçamento de erro.
 - Loki e Promtail para centralização de logs. O painel RED tem link para explorar erros no Loki.
+- OpenTelemetry na API com spans HTTP e PostgreSQL, enviados por OTLP ao Tempo. Logs JSON incluem trace ID e podem abrir o trace correspondente no Grafana.
 - Encaminhador de notificações Python; suporta Telegram ou webhook do Discord sem credenciais versionadas.
 
 ## Requisitos para executar
 
 - Linux com Docker Engine e Docker Compose v2.
+- Containerlab instalado no host Linux.
+- Permissão para usar Docker e `sudo` (o Containerlab precisa criar links e bridges no host).
 - Recomendado: 4 vCPU, 8 GB de RAM livres e 40 GB de disco, como no enunciado. O conjunto completo é pesado; feche outros laboratórios antes de iniciar.
 - A coleta do Promtail usa `/var/lib/docker/containers`, portanto o laboratório completo foi desenhado para Docker Engine em Linux (uma VM Linux é a opção recomendada também no Windows/macOS).
 
@@ -26,13 +29,21 @@ Implementação do trabalho prático do PDF [Trabalho_Pratico_Monitoramento_Zabb
 ```bash
 cp .env.example .env
 # Edite .env: troque todas as senhas/tokens de laboratório antes de iniciar.
-docker compose up -d --build
+make up
 ```
 
-O comando acima constrói e inicia toda a infraestrutura. O serviço `zabbix-provision` autentica na API do frontend e configura hosts, templates, cenário web e mapa. A primeira inicialização pode levar alguns minutos enquanto os bancos são criados.
+O `make up` constrói a imagem dos roteadores, inicia aplicação/monitoramento pelo Compose e implanta os roteadores e enlaces pelo Containerlab. O serviço `zabbix-provision` autentica na API do frontend e configura hosts, templates, cenário web e mapa. A primeira inicialização pode levar alguns minutos enquanto os bancos são criados.
+
+Se este laboratório já estava rodando apenas pelo Compose, faça uma parada única para recriar as bridges com nomes usados pelo Containerlab. `docker compose down` preserva os volumes:
+
+```bash
+docker compose down --remove-orphans
+make up
+```
 
 ```bash
 docker compose ps
+containerlab inspect -t cafeplanalto.clab.yml
 docker compose logs -f zabbix-provision
 ```
 
@@ -48,7 +59,11 @@ Se o provisionamento do Zabbix falhar, a falha fica explícita nos logs. Depois 
 | Prometheus | http://127.0.0.1:9090 | sem autenticação (somente loopback) |
 | Alertmanager | http://127.0.0.1:9093 | sem autenticação (somente loopback) |
 
-As portas publicadas ficam limitadas a `127.0.0.1`; não exponha o laboratório à Internet.
+O Tempo é consultado pelo Grafana na rede interna e não publica uma porta no host. As portas publicadas ficam limitadas a `127.0.0.1`; não exponha o laboratório à Internet.
+
+### Consultar traces e correlacionar logs
+
+Gere tráfego pela loja (`make demo`) e abra Grafana → **Explore** → fonte **Tempo**. Pesquise pelo serviço `cafeplanalto-api` para ver spans HTTP e chamadas PostgreSQL. Na fonte **Loki**, abra um log da API e use o link **Abrir trace** no campo `TraceID` para navegar até o trace correspondente.
 
 ## Arquitetura e endereçamento
 
@@ -95,9 +110,9 @@ flowchart LR
 | Serviços | `172.20.10.0/24` | gateway `.1`, DNS `.10`, web `.20`, API `.21`, DB `.22` |
 | Gerência | `172.20.99.0/24` | gateway `.1`, Zabbix `.10`, Prometheus `.20`, Alertmanager `.21`, Grafana `.22`, Loki `.23` |
 | Filial | `172.20.20.0/24` | gateway `.1`, carga `.20`, sonda `.30` |
-| Gerência fora de banda (somente roteadores) | `172.30.0.0/24` | r-matriz `.2`, r-filial `.3` |
+| Gerência fora de banda (Containerlab) | `172.31.0.0/24` | gateway `.254`, r-matriz `.2`, r-filial `.3` |
 
-O Docker precisa de um endereço de gateway para cada bridge. Por isso, a bridge de transporte usa `10.0.0.0/29` no host Docker; no startup, cada roteador substitui seu endereço `/29` atribuído pelo Docker pelo endereço WAN `/30` da topologia lógica. Assim, r-matriz usa `10.0.0.1/30` e r-filial `10.0.0.2/30`, sem manter dois prefixos para o mesmo endereço. A interface de gerência fora de banda existe apenas nos roteadores; Prometheus e Zabbix não estão conectados a ela. Coletores e sondas usam rotas pelo plano de dados.
+O Containerlab gerencia os roteadores e conecta suas interfaces às bridges Linux criadas pelo Compose: `cp-wan`, `cp-services`, `cp-mgmt` e `cp-branch`. Um container auxiliar sem tráfego mantém a bridge WAN criada, já que o Compose não materializa redes sem serviços conectados. Os nomes curtos das bridges são necessários porque interfaces Linux têm limite de 15 caracteres. Na WAN, o bridge Docker usa `10.0.0.0/29` para acomodar seu gateway `.6`; os roteadores usam `10.0.0.1/30` e `10.0.0.2/30` nas interfaces conectadas a essa bridge. A interface OOB é a interface de gerenciamento do Containerlab; Prometheus e Zabbix não estão conectados a ela. Coletores e sondas usam rotas pelo plano de dados. Nos roteadores, `eth1` é WAN, `eth2` é a LAN local e, na matriz, `eth3` é a LAN de gerência.
 
 | Equipamento | Destino | Próximo salto |
 |---|---|---|
@@ -108,7 +123,7 @@ O Docker precisa de um endereço de gateway para cada bridge. Por isso, a bridge
 | Hosts da filial | `172.20.10.0/24`, `172.20.99.0/24` | `172.20.20.1` |
 | Hosts de gerência | `172.20.10.0/24`, `172.20.20.0/24` | `172.20.99.1` |
 
-Os containers usam `route-init` em um namespace de rede compartilhado para aplicar as rotas estáticas. As interfaces dos roteadores são nomeadas `eth0` (OOB), `eth1` (WAN), `eth2` (primeira LAN); assim os comandos de falha do enunciado continuam previsíveis. DNS da zona `cafeplanalto.lab` é servido pelo CoreDNS.
+Os containers usam `route-init` em um namespace de rede compartilhado para aplicar as rotas estáticas. A interface `eth0` dos roteadores é de gerenciamento OOB e `eth1` é a WAN; assim os comandos de falha do enlace continuam previsíveis. DNS da zona `cafeplanalto.lab` é servido pelo CoreDNS.
 
 ## Verificação rápida
 
@@ -116,6 +131,7 @@ Os containers usam `route-init` em um namespace de rede compartilhado para aplic
 make validate
 make test
 make demo
+containerlab inspect -t cafeplanalto.clab.yml
 docker exec clab-cafeplanalto-cliente-carga ip route
 docker exec clab-cafeplanalto-cliente-carga dig loja.cafeplanalto.lab
 docker exec clab-cafeplanalto-cliente-carga traceroute -n 172.20.10.20
@@ -150,7 +166,7 @@ docker stop clab-cafeplanalto-dns
 docker start clab-cafeplanalto-dns
 ```
 
-Sempre reverta a falha injetada antes de encerrar o ensaio. Pare o ambiente sem apagar os dados com `docker compose down`; volumes são preservados.
+Sempre reverta a falha injetada antes de encerrar o ensaio. Pare o ambiente sem apagar os dados com `make down`; ele remove primeiro os nós Containerlab e depois os serviços Compose. Os volumes são preservados.
 
 ## Alertas e notificações
 
@@ -162,7 +178,8 @@ Alertmanager agrupa e envia alertas recuperados/resolvidos ao serviço Python `n
 - O Zabbix provisiona SNMP, descoberta por template, monitoramento ICMP, dependência dos hosts da filial, cenário HTTP em dois passos e um mapa. O tráfego de interfaces SNMP é descoberto pelo template oficial; valide a descoberta após alguns ciclos.
 - O Prometheus coleta a VM Docker pelo node_exporter e os recursos dos containers pelo cAdvisor. Não confunda métricas da VM com métricas individuais de roteador: Zabbix/SNMP e blackbox cobrem os elementos de rede.
 - O dashboard SLO calcula janelas móveis de sete dias, alinhadas à retenção do Prometheus. Em um laboratório recém-iniciado, os valores representam apenas o período desde o início da coleta.
-- Traces OpenTelemetry/Tempo e Zabbix Proxy são bônus e não fazem parte desta entrega.
+- O Tempo recebe traces distribuídos da API e PostgreSQL via OTLP; consulte-os em Grafana → Explore → Tempo. O trace ID também aparece nos logs JSON da API e cria um link do Loki para o trace.
+- Zabbix Proxy não faz parte desta entrega.
 - O canal real de alerta requer credenciais fornecidas pela dupla e não pode vir preenchido no repositório.
 
 ## Desenvolvimento Python
@@ -176,7 +193,8 @@ make test
 
 ## Arquivos relevantes
 
-- `compose.yaml`: topologia, serviços e endereços.
+- `cafeplanalto.clab.yml`: roteadores, links WAN/LAN e endereçamento OOB.
+- `compose.yaml`: aplicação, serviços de monitoramento e bridges Docker para a topologia.
 - `app/main.py`: API, acesso PostgreSQL, logs e métricas.
 - `app/load_generator.py`: cliente contínuo da filial.
 - `prometheus/`, `alertmanager/`, `grafana/`, `loki/`: regras, provisionamento e painéis em código.

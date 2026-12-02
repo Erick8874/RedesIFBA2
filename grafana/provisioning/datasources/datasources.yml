@@ -13,3 +13,16 @@ datasources:
     access: proxy
     url: http://172.20.99.23:3100
     editable: false
+    jsonData:
+      derivedFields:
+        - name: TraceID
+          matcherRegex: '"trace_id":"([a-f0-9]{32})"'
+          datasourceUid: tempo
+          url: "$${__value.raw}"
+          urlDisplayLabel: Abrir trace
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://172.20.99.28:3200
+    editable: false

@@ -1,0 +1,31 @@
+---
+cp-branch:
+    username: 
+    password: 
+    platform: bridge
+    hostname: 
+cp-mgmt:
+    username: 
+    password: 
+    platform: bridge
+    hostname: 
+cp-services:
+    username: 
+    password: 
+    platform: bridge
+    hostname: 
+cp-wan:
+    username: 
+    password: 
+    platform: bridge
+    hostname: 
+r-filial:
+    username: 
+    password: 
+    platform: linux
+    hostname: 172.31.0.3
+r-matriz:
+    username: 
+    password: 
+    platform: linux
+    hostname: 172.31.0.2

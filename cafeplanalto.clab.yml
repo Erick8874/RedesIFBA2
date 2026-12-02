@@ -1,0 +1,53 @@
+name: cafeplanalto
+
+mgmt:
+  network: clab-cafeplanalto-oob
+  bridge: cp-oob
+  ipv4-subnet: 172.31.0.0/24
+  ipv4-gw: 172.31.0.254
+
+topology:
+  nodes:
+    r-matriz:
+      kind: linux
+      image: clab-cafeplanalto-router:latest
+      image-pull-policy: Never
+      restart-policy: "no"
+      mgmt-ipv4: 172.31.0.2
+      env:
+        ROUTER_NAME: r-matriz
+        SNMP_COMMUNITY: ${SNMP_COMMUNITY}
+      cap-add: [NET_ADMIN, NET_RAW]
+      sysctls:
+        net.ipv4.ip_forward: "1"
+        net.ipv4.conf.all.rp_filter: "0"
+
+    r-filial:
+      kind: linux
+      image: clab-cafeplanalto-router:latest
+      image-pull-policy: Never
+      restart-policy: "no"
+      mgmt-ipv4: 172.31.0.3
+      env:
+        ROUTER_NAME: r-filial
+        SNMP_COMMUNITY: ${SNMP_COMMUNITY}
+      cap-add: [NET_ADMIN, NET_RAW]
+      sysctls:
+        net.ipv4.ip_forward: "1"
+        net.ipv4.conf.all.rp_filter: "0"
+
+    cp-wan:
+      kind: bridge
+    cp-services:
+      kind: bridge
+    cp-mgmt:
+      kind: bridge
+    cp-branch:
+      kind: bridge
+
+  links:
+    - endpoints: ["r-matriz:eth1", "cp-wan:wan-rm"]
+    - endpoints: ["r-filial:eth1", "cp-wan:wan-rf"]
+    - endpoints: ["r-matriz:eth2", "cp-services:svc-rm"]
+    - endpoints: ["r-matriz:eth3", "cp-mgmt:mgmt-rm"]
+    - endpoints: ["r-filial:eth2", "cp-branch:branch-rf"]
