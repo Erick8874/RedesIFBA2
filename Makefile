@@ -1,5 +1,8 @@
 .PHONY: up down status logs provision test validate demo chaos-latency chaos-errors chaos-reset
 
+ADMIN_TOKEN ?= $(shell sed -n 's/^ADMIN_TOKEN=//p' .env 2>/dev/null | tail -n 1)
+export ADMIN_TOKEN
+
 up:
 	docker build -t clab-cafeplanalto-router:latest ./routers
 	docker compose up -d --build --remove-orphans
