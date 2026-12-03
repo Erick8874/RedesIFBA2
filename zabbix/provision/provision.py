@@ -110,56 +110,111 @@ def ensure_host(
     return rpc("host.create", params)["hostids"][0]
 
 
-def ensure_icmp_item_and_trigger(host_id: str, host_name: str) -> str:
+def ensure_item(host_id: str, name: str, key: str, value_type: int) -> str:
     items = rpc(
         "item.get",
-        {"hostids": [host_id], "filter": {"key_": ["icmpping"]}},
+        {"hostids": [host_id], "filter": {"key_": [key]}},
     )
     if items:
-        item_id = items[0]["itemid"]
-    else:
-        item_id = rpc(
-            "item.create",
-            {
-                "name": "ICMP ping",
-                "key_": "icmpping",
-                "hostid": host_id,
-                "type": 3,
-                "value_type": 3,
-                "delay": "30s",
-            },
-        )["itemids"][0]
+        return items[0]["itemid"]
+    return rpc(
+        "item.create",
+        {
+            "name": name,
+            "key_": key,
+            "hostid": host_id,
+            "type": 3,
+            "value_type": value_type,
+            "delay": "30s",
+        },
+    )["itemids"][0]
+
+
+def ensure_trigger(
+    host_id: str,
+    description: str,
+    expression: str,
+    priority: int,
+) -> str:
     triggers = rpc(
         "trigger.get",
-        {"hostids": [host_id], "filter": {"description": [f"{host_name}: indisponível por ICMP"]}},
+        {"hostids": [host_id], "filter": {"description": [description]}},
     )
     if triggers:
+        rpc(
+            "trigger.update",
+            {
+                "triggerid": triggers[0]["triggerid"],
+                "expression": expression,
+                "priority": priority,
+            },
+        )
         return triggers[0]["triggerid"]
     return rpc(
         "trigger.create",
         {
-            "description": f"{host_name}: indisponível por ICMP",
-            "expression": f"max(/{host_name}/icmpping,3m)=0",
-            "priority": 4,
+            "description": description,
+            "expression": expression,
+            "priority": priority,
         },
     )["triggerids"][0]
+
+
+def ensure_icmp_monitoring(
+    host_id: str,
+    host_name: str,
+    target: str | None = None,
+) -> dict[str, str]:
+    suffix = f"[{target}]" if target else ""
+    ping_key = f"icmpping{suffix}"
+    loss_key = f"icmppingloss{suffix}"
+    latency_key = f"icmppingsec{suffix}"
+    ensure_item(host_id, "ICMP ping", ping_key, 3)
+    ensure_item(host_id, "Perda de pacotes ICMP", loss_key, 0)
+    ensure_item(host_id, "Latência ICMP", latency_key, 0)
+    triggers = {
+        "unavailable": ensure_trigger(
+            host_id,
+            f"{host_name}: indisponível por ICMP",
+            f"max(/{host_name}/{ping_key},3m)=0",
+            4,
+        ),
+        "loss": ensure_trigger(
+            host_id,
+            f"{host_name}: perda ICMP acima de 20%",
+            f"avg(/{host_name}/{loss_key},5m)>20",
+            2,
+        ),
+        "latency": ensure_trigger(
+            host_id,
+            f"{host_name}: latência ICMP acima de 300 ms",
+            f"avg(/{host_name}/{latency_key},5m)>0.3",
+            2,
+        ),
+    }
+    if target:
+        stale_items = rpc(
+            "item.get",
+            {
+                "hostids": [host_id],
+                "filter": {
+                    "key_": ["icmpping", "icmppingloss", "icmppingsec"],
+                },
+                "output": ["itemid"],
+            },
+        )
+        if stale_items:
+            rpc("item.delete", [item["itemid"] for item in stale_items])
+    return triggers
 
 
 def ensure_agent_trigger(host_id: str, host_name: str) -> str:
-    triggers = rpc(
-        "trigger.get",
-        {"hostids": [host_id], "filter": {"description": [f"{host_name}: agente indisponível"]}},
+    return ensure_trigger(
+        host_id,
+        f"{host_name}: agente indisponível",
+        f"max(/{host_name}/agent.ping,3m)=0",
+        4,
     )
-    if triggers:
-        return triggers[0]["triggerid"]
-    return rpc(
-        "trigger.create",
-        {
-            "description": f"{host_name}: agente indisponível",
-            "expression": f"max(/{host_name}/agent.ping,3m)=0",
-            "priority": 4,
-        },
-    )["triggerids"][0]
 
 
 def ensure_web_scenario(host_id: str) -> None:
@@ -206,10 +261,18 @@ def ensure_web_scenario(host_id: str) -> None:
     )
 
 
-def ensure_map(host_ids: dict[str, str]) -> None:
+def ensure_web_trigger(host_id: str) -> str:
+    scenario = "Jornada de compra - Café Planalto"
+    return ensure_trigger(
+        host_id,
+        "Loja indisponível: jornada web falhou",
+        f"last(/web/web.test.fail[{scenario}])<>0",
+        4,
+    )
+
+
+def ensure_map(host_ids: dict[str, str], host_down_triggers: dict[str, str]) -> str:
     name = "Café Planalto - topologia"
-    if rpc("map.get", {"filter": {"name": [name]}}):
-        return
     positions = {
         "r-matriz": (400, 150),
         "r-filial": (100, 150),
@@ -236,26 +299,72 @@ def ensure_map(host_ids: dict[str, str]) -> None:
             }
         )
     by_name = {item["label"]: item["selementid"] for item in elements}
-    pairs = [
-        ("r-filial", "r-matriz"),
-        ("r-matriz", "dns"),
-        ("r-matriz", "web"),
-        ("r-matriz", "api"),
-        ("r-matriz", "db"),
-        ("r-filial", "cliente-carga"),
-        ("r-filial", "sonda"),
+    connections = [
+        ("r-filial", "r-matriz", "WAN"),
+        ("r-matriz", "dns", "Serviços"),
+        ("r-matriz", "web", "Serviços"),
+        ("r-matriz", "api", "Serviços"),
+        ("r-matriz", "db", "Serviços"),
+        ("r-filial", "cliente-carga", "Filial"),
+        ("r-filial", "sonda", "Filial"),
     ]
-    links = [
-        {
+    links_by_pair: dict[frozenset[str], dict[str, Any]] = {}
+    for left, right, label in connections:
+        if left not in by_name or right not in by_name:
+            continue
+        trigger_names = {left, right}
+        linktriggers = [
+            {"triggerid": host_down_triggers[host], "color": "DD0000", "drawtype": 2}
+            for host in trigger_names
+            if host in host_down_triggers
+        ]
+        links_by_pair[frozenset((left, right))] = {
             "selementid1": by_name[left],
             "selementid2": by_name[right],
             "drawtype": 0,
             "color": "00AA00",
-            "label": "WAN" if {left, right} == {"r-filial", "r-matriz"} else "",
+            "label": label,
+            "linktriggers": linktriggers,
         }
-        for left, right in pairs
-        if left in by_name and right in by_name
-    ]
+
+    existing = rpc(
+        "map.get",
+        {
+            "output": ["sysmapid"],
+            "filter": {"name": [name]},
+            "selectSelements": "extend",
+            "selectLinks": "extend",
+        },
+    )
+    if existing:
+        current = existing[0]
+        labels_by_id = {
+            element["selementid"]: element.get("label", "")
+            for element in current.get("selements", [])
+        }
+        links = []
+        for link in current.get("links", []):
+            pair = frozenset(
+                (
+                    labels_by_id.get(link["selementid1"], ""),
+                    labels_by_id.get(link["selementid2"], ""),
+                )
+            )
+            desired = links_by_pair.get(pair)
+            if desired:
+                links.append(
+                    {
+                        "selementid1": link["selementid1"],
+                        "selementid2": link["selementid2"],
+                        "label": desired["label"],
+                        "color": desired["color"],
+                        "drawtype": desired["drawtype"],
+                        "linktriggers": desired["linktriggers"],
+                    }
+                )
+        rpc("map.update", {"sysmapid": current["sysmapid"], "links": links})
+        return current["sysmapid"]
+
     rpc(
         "map.create",
         {
@@ -267,7 +376,54 @@ def ensure_map(host_ids: dict[str, str]) -> None:
             "grid_show": 1,
             "grid_align": 1,
             "selements": elements,
-            "links": links,
+            "links": list(links_by_pair.values()),
+        },
+    )
+    return rpc("map.get", {"filter": {"name": [name]}})[0]["sysmapid"]
+
+
+def ensure_dashboard(map_id: str, group_id: str) -> None:
+    name = "Café Planalto - infraestrutura"
+    if rpc("dashboard.get", {"filter": {"name": [name]}}):
+        return
+    rpc(
+        "dashboard.create",
+        {
+            "name": name,
+            "display_period": 30,
+            "auto_start": 0,
+            "pages": [
+                {
+                    "name": "Visão geral",
+                    "widgets": [
+                        {
+                            "type": "map",
+                            "name": "Topologia e estado dos enlaces",
+                            "x": 0,
+                            "y": 0,
+                            "width": 36,
+                            "height": 14,
+                            "fields": [
+                                {"type": 8, "name": "sysmapid.0", "value": map_id},
+                                {"type": 0, "name": "rf_rate", "value": "30"},
+                            ],
+                        },
+                        {
+                            "type": "problems",
+                            "name": "Problemas ativos",
+                            "x": 36,
+                            "y": 0,
+                            "width": 36,
+                            "height": 14,
+                            "fields": [
+                                {"type": 0, "name": "show", "value": "3"},
+                                {"type": 0, "name": "rf_rate", "value": "30"},
+                                {"type": 2, "name": "groupids.0", "value": group_id},
+                            ],
+                        },
+                    ],
+                }
+            ],
         },
     )
 
@@ -431,27 +587,42 @@ def main() -> None:
             macros=macros or [{"macro": "{$SNMP_COMMUNITY}", "value": SNMP_COMMUNITY}],
         )
 
-    router_triggers = {
-        name: ensure_icmp_item_and_trigger(host_ids[name], name)
-        for name in ("r-filial", "r-matriz")
+    icmp_targets = {"cliente-carga": "172.20.20.20", "sonda": "172.20.20.30"}
+    icmp_triggers = {
+        name: ensure_icmp_monitoring(host_ids[name], name, icmp_targets.get(name))
+        for name in ("r-matriz", "r-filial", "cliente-carga", "sonda")
     }
-    branch_dependencies = []
+    agent_triggers = {
+        name: ensure_agent_trigger(host_ids[name], name)
+        for name in ("dns", "web", "api", "db", "cliente-carga", "sonda")
+    }
     for name in ("cliente-carga", "sonda"):
-        trigger_id = ensure_agent_trigger(host_ids[name], name)
-        branch_dependencies.append(trigger_id)
-    for trigger_id in branch_dependencies:
-        rpc(
-            "trigger.update",
-            {
-                "triggerid": trigger_id,
-                "dependencies": [{"triggerid": router_triggers["r-filial"]}],
-            },
-        )
+        dependencies = [
+            {"triggerid": icmp_triggers["r-filial"]["unavailable"]}
+        ]
+        for trigger_id in (
+            agent_triggers[name],
+            *icmp_triggers[name].values(),
+        ):
+            rpc(
+                "trigger.update",
+                {"triggerid": trigger_id, "dependencies": dependencies},
+            )
 
     ensure_web_scenario(host_ids["web"])
-    ensure_map(host_ids)
+    ensure_web_trigger(host_ids["web"])
+    host_down_triggers = {
+        name: triggers["unavailable"]
+        for name, triggers in icmp_triggers.items()
+    }
+    host_down_triggers.update(agent_triggers)
+    map_id = ensure_map(host_ids, host_down_triggers)
+    ensure_dashboard(map_id, group_id)
     ensure_telegram_action()
-    print("Provisionamento do Zabbix concluído: hosts, templates, triggers, cenário web e mapa.")
+    print(
+        "Provisionamento do Zabbix concluído: hosts, templates, monitoramento ICMP, "
+        "triggers, cenário web, mapa e dashboard."
+    )
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ Implementação do trabalho prático do PDF [Trabalho_Pratico_Monitoramento_Zabb
 - Loja em três camadas: Nginx, API FastAPI instrumentada e PostgreSQL.
 - Endpoints `GET /produtos`, `POST /pedidos`, `GET /health`, `GET /metrics` e `POST /admin/caos`.
 - Logs JSON, métricas RED e de negócio, pool PostgreSQL e gerador contínuo de carga Python (8 req/s por padrão).
-- Zabbix 7.0 LTS, banco, frontend e agentes; provisionamento por API de hosts, templates, cenário web, mapa, itens ICMP e dependências da filial.
+- Zabbix 7.0 LTS, banco, frontend e agentes; provisionamento por API de hosts, templates, cenário web, mapa, dashboard, ICMP (ping, perda e latência) e dependências da filial.
 - Prometheus, regras de alerta, Alertmanager, blackbox exporter na filial, exporters de PostgreSQL, Nginx, host e contêineres.
 - Recording rule versionada para requisições/segundo, usada no painel RED.
 - Grafana provisionado por arquivos com painéis USE, RED, negócio, SLO e orçamento de erro.
@@ -110,7 +110,7 @@ flowchart LR
 | Serviços | `172.20.10.0/24` | gateway `.1`, DNS `.10`, web `.20`, API `.21`, DB `.22` |
 | Gerência | `172.20.99.0/24` | gateway `.1`, Zabbix `.10`, Prometheus `.20`, Alertmanager `.21`, Grafana `.22`, Loki `.23` |
 | Filial | `172.20.20.0/24` | gateway `.1`, carga `.20`, sonda `.30` |
-| Gerência fora de banda (Containerlab) | `172.31.0.0/24` | gateway `.254`, r-matriz `.2`, r-filial `.3` |
+| Gerência fora de banda (Containerlab) | `172.30.0.0/24` | gateway `.254`, r-matriz `.2`, r-filial `.3` |
 
 O Containerlab gerencia os roteadores e conecta suas interfaces às bridges Linux criadas pelo Compose: `cp-wan`, `cp-services`, `cp-mgmt` e `cp-branch`. Um container auxiliar sem tráfego mantém a bridge WAN criada, já que o Compose não materializa redes sem serviços conectados. Os nomes curtos das bridges são necessários porque interfaces Linux têm limite de 15 caracteres. Na WAN, o bridge Docker usa `10.0.0.0/29` para acomodar seu gateway `.6`; os roteadores usam `10.0.0.1/30` e `10.0.0.2/30` nas interfaces conectadas a essa bridge. A interface OOB é a interface de gerenciamento do Containerlab; Prometheus e Zabbix não estão conectados a ela. Coletores e sondas usam rotas pelo plano de dados. Nos roteadores, `eth1` é WAN, `eth2` é a LAN local e, na matriz, `eth3` é a LAN de gerência.
 
@@ -142,40 +142,137 @@ O traceroute da filial deve mostrar r-filial e r-matriz antes da loja. O DNS int
 
 ## Falhas para ensaio
 
-Configure `.env` e use o token administrativo definido em `ADMIN_TOKEN`. `make chaos-latency`, `make chaos-errors` e `make chaos-reset` ativam latência, 20% de respostas 500 e recuperação. Para testar o banco e o WAN:
+Execute um cenário por vez. Em cada bloco, aplique a falha, observe as telas pelo tempo indicado e só então execute a recuperação. Antes de começar, confira `make status` e Prometheus → **Status → Targets**.
+
+Os ensaios cobrem: loja indisponível, banco indisponível, DNS indisponível, falha de WAN/rota, latência e perda na WAN, latência da API, taxa de erros HTTP e consumo rápido do orçamento de erro. Os alertas de taxa de erros e latência precisam de tráfego durante o teste; os comandos abaixo usam um terminal separado para gerar requisições.
+
+### 1. Queda do enlace WAN
 
 ```bash
-# Banco indisponível e recuperação
-docker stop clab-cafeplanalto-db
-docker start clab-cafeplanalto-db
-
-# Queda e recuperação do enlace WAN; a WAN é eth1 nos roteadores
 docker exec clab-cafeplanalto-r-filial ip link set eth1 down
-docker exec clab-cafeplanalto-r-filial ip link set eth1 up
-
-# Remover e restaurar a rota estática (r-matriz)
-docker exec clab-cafeplanalto-r-matriz ip route del 172.20.20.0/24
-docker exec clab-cafeplanalto-r-matriz ip route add 172.20.20.0/24 via 10.0.0.2
-
-# Simular latência/perda e limpar o qdisc no final
-docker exec clab-cafeplanalto-r-filial tc qdisc add dev eth1 root netem delay 300ms loss 5%
-docker exec clab-cafeplanalto-r-filial tc qdisc del dev eth1 root
-
-# DNS fora / recuperação
-docker stop clab-cafeplanalto-dns
-docker start clab-cafeplanalto-dns
 ```
 
-Sempre reverta a falha injetada antes de encerrar o ensaio. Pare o ambiente sem apagar os dados com `make down`; ele remove primeiro os nós Containerlab e depois os serviços Compose. Os volumes são preservados.
+Observe Zabbix → **Monitoring → Problems/Maps** e Prometheus → **Targets/Alerts** por até 3 minutos. Recupere:
+
+```bash
+docker exec clab-cafeplanalto-r-filial ip link set eth1 up
+```
+
+### 2. Rota estática da filial removida
+
+```bash
+docker exec clab-cafeplanalto-r-matriz ip route del 172.20.20.0/24
+```
+
+Confirme que a WAN continua ativa e que a sonda da filial perde conectividade. Recupere:
+
+```bash
+docker exec clab-cafeplanalto-r-matriz ip route replace 172.20.20.0/24 via 10.0.0.2
+```
+
+### 3. Latência e perda na WAN
+
+```bash
+docker exec clab-cafeplanalto-r-filial tc qdisc replace dev eth1 root netem delay 300ms loss 5%
+```
+
+Observe a duração Blackbox e os itens ICMP do Zabbix. Remova a falha:
+
+```bash
+docker exec clab-cafeplanalto-r-filial sh -c 'tc qdisc del dev eth1 root 2>/dev/null || true'
+```
+
+### 4. Banco de dados parado
+
+```bash
+docker stop clab-cafeplanalto-db
+```
+
+Observe o target `postgres`, `BancoIndisponivel`, a saúde da loja e os logs no Loki. Recupere o banco e reanexe os serviços que compartilham sua rede:
+
+```bash
+docker start clab-cafeplanalto-db
+docker compose up -d --force-recreate route-init-db postgres-exporter zabbix-agent-db
+```
+
+### 5. API lenta e latência p95
+
+Terminal 1:
+
+```bash
+make chaos-latency
+```
+
+Terminal 2 — mantenha as requisições até o alerta ficar ativo; interrompa com `Ctrl+C`:
+
+```bash
+while true; do curl -sS -o /dev/null http://127.0.0.1:8080/produtos || true; done
+```
+
+Observe `LatenciaP95Elevada`, `LatenciaFilialElevada`, o painel RED e o cenário web do Zabbix. Como as regras usam uma janela móvel de 5 minutos e `for: 5m`, mantenha o tráfego enquanto aguarda os alertas. Depois interrompa o gerador e recupere:
+
+```bash
+make chaos-reset
+```
+
+### 6. Erros HTTP e consumo rápido do orçamento de erro
+
+Terminal 1:
+
+```bash
+make chaos-errors
+```
+
+Terminal 2 — mantenha as requisições até os alertas ficarem ativos; interrompa com `Ctrl+C`:
+
+```bash
+while true; do curl -sS -o /dev/null http://127.0.0.1:8080/produtos || true; done
+```
+
+Observe `TaxaDeErroElevada` e `ConsumoRapidoOrcamentoErro`, além das respostas 5xx no painel RED e no Loki. Os alertas exigem pelo menos 2 minutos de condição. Depois interrompa o gerador e recupere:
+
+```bash
+make chaos-reset
+```
+
+Os alvos `make chaos-*` leem `ADMIN_TOKEN` do `.env`.
+
+### 7. DNS parado
+
+```bash
+docker stop clab-cafeplanalto-dns
+```
+
+Observe a sonda `blackbox-dns-filial`, o alerta `DNSIndisponivel` e a resolução por nome. Recupere e reanexe o agente/helper ao namespace atualizado:
+
+```bash
+docker start clab-cafeplanalto-dns
+docker compose up -d --force-recreate route-init-dns zabbix-agent-dns
+```
+
+### 8. Loja indisponível
+
+```bash
+docker stop clab-cafeplanalto-web
+```
+
+Observe `LojaIndisponivel`, a sonda HTTP da filial e o cenário web do Zabbix por pelo menos 1 minuto. Recupere e reanexe os serviços que compartilham a rede do container:
+
+```bash
+docker start clab-cafeplanalto-web
+docker compose up -d --force-recreate route-init-web nginx-exporter zabbix-agent-web
+```
+
+Sempre confirme que o cenário foi resolvido antes de começar outro. Os alertas possuem tempos `for` e a taxa/latência usa janelas móveis; a recuperação não apaga os pontos históricos. Pare o ambiente sem apagar os dados com `make down`; os volumes são preservados.
 
 ## Alertas e notificações
 
-Alertmanager agrupa e envia alertas recuperados/resolvidos ao serviço Python `notifier`. Configure **um** canal real em `.env` (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` ou `DISCORD_WEBHOOK_URL`) e recrie os serviços com `docker compose up -d notifier`. O provisionador cria também a mídia e a ação Telegram do Zabbix quando as duas variáveis Telegram estão preenchidas; depois rode `make provision`. Sem canal, o notifier registra um aviso no log local, não envia para fora. A senha de administrador inicial do Zabbix é `zabbix`; troque-a na interface e atualize `ZABBIX_ADMIN_PASSWORD` no `.env`.
+Alertmanager agrupa alertas e os encaminha ao serviço Python `notifier`. Neste laboratório não serão configurados Telegram nem Discord: os alertas continuam visíveis no Prometheus, Alertmanager, Grafana e Zabbix, mas não haverá envio externo; o notifier registra um aviso no log local. Se um canal for configurado futuramente, use `.env` (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` ou `DISCORD_WEBHOOK_URL`) e recrie o serviço com `docker compose up -d --force-recreate notifier`. A ação Telegram do Zabbix só é criada quando as duas variáveis Telegram estão preenchidas; depois rode `make provision`. A senha de administrador inicial do Zabbix é `zabbix`; troque-a na interface e atualize `ZABBIX_ADMIN_PASSWORD` no `.env`.
 
 ## Limites conhecidos / validação ao vivo
 
 - O provisionador importa templates oficiais embarcados no Zabbix 7.0; confirme os templates e a versão exibidos no log durante a primeira subida. Se os nomes dos templates variarem na imagem atual, ajuste as candidatas em `zabbix/provision/provision.py` e rode `make provision`.
-- O Zabbix provisiona SNMP, descoberta por template, monitoramento ICMP, dependência dos hosts da filial, cenário HTTP em dois passos e um mapa. O tráfego de interfaces SNMP é descoberto pelo template oficial; valide a descoberta após alguns ciclos.
+- O Zabbix provisiona SNMP, descoberta por template, ICMP (ping, perda e latência) nos roteadores e hosts da filial, dependências, cenário HTTP em dois passos, mapa com estado de enlaces e dashboard de infraestrutura. Valide a descoberta de interfaces SNMP após alguns ciclos.
 - O Prometheus coleta a VM Docker pelo node_exporter e os recursos dos containers pelo cAdvisor. Não confunda métricas da VM com métricas individuais de roteador: Zabbix/SNMP e blackbox cobrem os elementos de rede.
 - O dashboard SLO calcula janelas móveis de sete dias, alinhadas à retenção do Prometheus. Em um laboratório recém-iniciado, os valores representam apenas o período desde o início da coleta.
 - O Tempo recebe traces distribuídos da API e PostgreSQL via OTLP; consulte-os em Grafana → Explore → Tempo. O trace ID também aparece nos logs JSON da API e cria um link do Loki para o trace.

@@ -25,7 +25,7 @@ O Zabbix é usado prioritariamente para hosts, interfaces SNMP, ICMP, agentes e 
 | LAN Filial | `172.20.20.0/24` | gateway `.1`, carga `.20`, sonda `.30` |
 | Gerência fora de banda (roteadores) | `172.30.0.0/24` | r-matriz `.2`, r-filial `.3` |
 
-As bridges Docker de serviços, gerência, filial e WAN têm nomes Linux curtos, para que o Containerlab conecte nelas as interfaces dos roteadores. Um container auxiliar mantém a bridge WAN presente, pois nenhum serviço da aplicação pertence a esse segmento. A WAN usa `10.0.0.0/29` no nível da bridge para acomodar o gateway Docker; as interfaces dos roteadores recebem os endereços da topologia lógica `10.0.0.1/30` e `10.0.0.2/30`. A rede OOB `172.31.0.0/24` é criada pelo Containerlab e dá aos roteadores os endereços de gerenciamento `.2` e `.3`.
+As bridges Docker de serviços, gerência, filial e WAN têm nomes Linux curtos, para que o Containerlab conecte nelas as interfaces dos roteadores. Um container auxiliar mantém a bridge WAN presente, pois nenhum serviço da aplicação pertence a esse segmento. A WAN usa `10.0.0.0/29` no nível da bridge para acomodar o gateway Docker; as interfaces dos roteadores recebem os endereços da topologia lógica `10.0.0.1/30` e `10.0.0.2/30`. A rede OOB `172.30.0.0/24` é criada pelo Containerlab e dá aos roteadores os endereços de gerenciamento `.2` e `.3`.
 
 | Rota estática | Próximo salto | Configuração |
 |---|---|---|
@@ -56,13 +56,13 @@ As métricas incluem total e duração por rota/método/status, pedidos, faturam
 
 ### 4.1 Zabbix
 
-O Zabbix 7.0 LTS monitora os hosts Linux por Zabbix Agent 2. Os roteadores têm interfaces SNMPv2c de leitura e são associados a template oficial com descoberta de interfaces. O provisionador via API cria grupo/hosts, itens e triggers ICMP, dependências dos hosts da filial, mapa e cenário web de dois passos (catálogo e pedido). A senha SNMP de laboratório deve ser substituída se houver exposição fora da VM.
+O Zabbix 7.0 LTS monitora os hosts Linux por Zabbix Agent 2. Os roteadores têm interfaces SNMPv2c de leitura e são associados a template oficial com descoberta de interfaces. O provisionador via API cria grupo/hosts, itens e triggers ICMP de disponibilidade, perda e latência nos roteadores e hosts da filial, dependências para evitar cascata, cenário web de dois passos (catálogo e pedido), mapa com indicadores de estado dos enlaces e dashboard de infraestrutura. A senha SNMP de laboratório deve ser substituída se houver exposição fora da VM.
 
 O foco é disponibilidade e diagnóstico de rede/infraestrutura. ICMP e SNMP distinguem enlace, roteador e host; agentes e templates apontam serviço e recursos. O cenário web mede a jornada do usuário. Durante a validação, registrar quais interfaces foram descobertas, valores de tráfego/estado e o tempo observado para trigger e recuperação.
 
 ### 4.2 Prometheus, Grafana, Alertmanager e Loki
 
-Prometheus coleta API, exporters de PostgreSQL e Nginx, node_exporter da VM, cAdvisor e sondas Blackbox do ponto de vista da filial (HTTP, DNS e ICMP). As regras são versionadas e usam `for` e severidade; uma recording rule de requisições/segundo alimenta o painel RED. Alertmanager agrupa notificações e encaminha ao notifier, que pode entregar a Telegram ou Discord quando a dupla configura os segredos locais. Com Telegram configurado, o provisionador cria também mídia e ação no Zabbix.
+Prometheus coleta API, exporters independentes de PostgreSQL e Nginx, node_exporter da VM, cAdvisor e sondas Blackbox do ponto de vista da filial (HTTP, DNS e ICMP). As regras são versionadas e usam `for` e severidade; detectam indisponibilidade de targets e sondas, taxa de erro, latência observada pela filial e burn rate. Uma recording rule de requisições/segundo alimenta o painel RED. Alertmanager agrupa notificações e encaminha ao notifier, que pode entregar a Telegram ou Discord quando a dupla configura os segredos locais. Com Telegram configurado, o provisionador cria também mídia e ação no Zabbix.
 
 O Grafana é provisionado por arquivos: painel USE da VM/containers/sondas, painel RED da API, painel de negócio e dois SLOs. Promtail lê os arquivos de log Docker do host e envia ao Loki. A API exporta spans HTTP e chamadas PostgreSQL por OTLP para Tempo. A fonte Loki tem um campo derivado que abre o trace correspondente; assim, a investigação pode seguir de métricas para logs e traces. A coleta usa labels de baixa cardinalidade.
 
@@ -81,9 +81,9 @@ Preencher a tabela com os resultados reais de cada ensaio; a arquitetura não su
 
 | Falha | Evidência Zabbix | Evidência Prometheus/Grafana/Loki | Causa e recuperação observadas |
 |---|---|---|---|
-| Queda WAN | estado/ICMP do r-filial; hosts dependentes sem cascata | `probe_success=0` da filial | Preencher após ensaio |
-| Rota removida | ICMP/host inacessível, interface SNMP ainda operacional | sonda de filial indisponível | Diferenciar rota de enlace; preencher |
-| Latência/perda WAN | latência e perda ICMP | duração Blackbox e p95 | Preencher |
+| Queda WAN | estado/ICMP do r-filial; hosts dependentes sem cascata | target Blackbox ou sonda indisponível | Preencher após ensaio |
+| Rota removida | ICMP/host inacessível, interface SNMP ainda operacional | target/sonda de filial indisponível | Diferenciar rota de enlace; preencher |
+| Latência/perda WAN | itens ICMP de perda e latência | duração Blackbox da filial | O histograma RED mede a API, não o RTT da WAN |
 | PostgreSQL parado | template e agente PostgreSQL | `pg_up`, health 503, erros da API e logs | Preencher |
 | API lenta | cenário web lento | p95 e alerta de SLO | Preencher |
 | Erros API | cenário/trigger de aplicação | taxa 5xx e logs Loki | Preencher |
@@ -114,4 +114,4 @@ A operação deve revisar orçamento SLO e notificações periodicamente, limita
 
 ## 8. Reprodutibilidade
 
-O ambiente sobe com `make up`: a imagem dos roteadores é construída, os serviços são iniciados pelo Compose e o Containerlab implanta roteadores e enlaces. Configurações, regras, dashboards e provisionamento são versionados. `make down` remove os nós Containerlab e para o Compose sem apagar volumes; remover os volumes apaga o banco e o histórico e deve ser feito conscientemente. A equipe deve anexar ao relatório final capturas das páginas Targets, dashboards, Explore (Loki e Tempo), mapa, cenário web, descoberta SNMP e notificações reais, além das medições e da tabela de ensaios preenchida.
+O ambiente sobe com `make up`: a imagem dos roteadores é construída, os serviços são iniciados pelo Compose e o Containerlab implanta roteadores e enlaces. Configurações, regras, dashboards e provisionamento são versionados. `make down` remove os nós Containerlab e para o Compose sem apagar volumes; remover os volumes apaga o banco e o histórico e deve ser feito conscientemente. A equipe deve anexar ao relatório final capturas das páginas Targets, dashboards, Explore (Loki e Tempo), mapa, cenário web, descoberta SNMP e notificações reais, além das medições e da tabela de ensaios preenchida. O canal de notificação depende de credenciais reais configuradas localmente pela dupla; sem elas, não é possível comprovar entrega externa.

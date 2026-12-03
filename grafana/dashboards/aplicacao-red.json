@@ -73,6 +73,20 @@
       "datasource": {"type": "loki", "uid": "loki"},
       "targets": [{"expr": "{job=\"containers\"} | json | status >= 500", "refId": "A"}],
       "options": {"showTime": true, "showLabels": true, " sortOrder": "Descending"}
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Duração da sonda HTTP vista da filial",
+      "gridPos": {"x": 0, "y": 24, "w": 24, "h": 7},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{
+        "expr": "probe_duration_seconds{job=\"blackbox-http-filial\",alvo=\"loja\"}",
+        "refId": "A",
+        "legendFormat": "loja pela WAN"
+      }],
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "options": {"legend": {"showLegend": true}, "tooltip": {"mode": "single"}}
     }
   ],
   "time": {"from": "now-1h", "to": "now"}

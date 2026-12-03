@@ -29,7 +29,7 @@ scrape_configs:
 
   - job_name: postgres
     static_configs:
-      - targets: ["172.20.10.22:9187"]
+      - targets: ["172.20.99.29:9187"]
 
   - job_name: nginx
     static_configs:

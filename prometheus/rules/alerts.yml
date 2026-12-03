@@ -5,7 +5,10 @@ groups:
         expr: sum by (rota, metodo) (rate(http_requests_total[5m]))
 
       - alert: LojaIndisponivel
-        expr: probe_success{job="blackbox-http-filial",alvo="loja"} == 0
+        expr: |
+          probe_success{job="blackbox-http-filial",alvo="loja"} == 0
+          or up{job="blackbox-http-filial"} == 0
+          or absent(probe_success{job="blackbox-http-filial",alvo="loja"})
         for: 1m
         labels:
           severity: critical
@@ -13,14 +16,50 @@ groups:
           summary: "Loja inacessível a partir da filial"
           description: "A sonda HTTP da filial não consegue acessar a loja pela WAN."
 
+      - alert: DNSIndisponivel
+        expr: |
+          probe_success{job="blackbox-dns-filial",alvo="dns"} == 0
+          or up{job="blackbox-dns-filial"} == 0
+          or absent(probe_success{job="blackbox-dns-filial",alvo="dns"})
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "DNS indisponível a partir da filial"
+          description: "A sonda DNS da filial não consegue consultar o DNS da matriz."
+
+      - alert: RoteadoresWANIndisponiveis
+        expr: |
+          probe_success{job="blackbox-icmp-filial",alvo="roteador-wan"} == 0
+          or up{job="blackbox-icmp-filial"} == 0
+          or absent(probe_success{job="blackbox-icmp-filial",alvo="roteador-wan"})
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Falha de conectividade com roteador(es) WAN"
+          description: "A sonda da filial não consegue consultar um ou mais roteadores do enlace."
+
+      - alert: TargetScrapeIndisponivel
+        expr: up{job!="prometheus"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Target de monitoramento indisponível"
+          description: "O Prometheus não consegue coletar métricas do target {{ $labels.job }} ({{ $labels.instance }})."
+
       - alert: BancoIndisponivel
-        expr: pg_up == 0
+        expr: |
+          pg_up == 0
+          or up{job="postgres"} == 0
+          or absent(up{job="postgres"})
         for: 1m
         labels:
           severity: critical
         annotations:
           summary: "PostgreSQL indisponível"
-          description: "O exporter não consegue consultar o banco de dados."
+          description: "O PostgreSQL ou o exporter não está respondendo."
 
       - alert: TaxaDeErroElevada
         expr: |
@@ -46,6 +85,15 @@ groups:
         annotations:
           summary: "Latência p95 acima do SLO de 300 ms"
           description: "A latência p95 da API permaneceu acima da meta por cinco minutos."
+
+      - alert: LatenciaFilialElevada
+        expr: probe_duration_seconds{job="blackbox-http-filial",alvo="loja"} > 0.3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Loja lenta vista da filial"
+          description: "A duração da sonda HTTP da filial excedeu 300 ms por cinco minutos."
 
       - alert: ConsumoRapidoOrcamentoErro
         expr: |

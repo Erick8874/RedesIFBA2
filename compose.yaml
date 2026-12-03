@@ -416,13 +416,34 @@ services:
   postgres-exporter:
     container_name: clab-cafeplanalto-postgres-exporter
     image: prometheuscommunity/postgres-exporter:v0.15.0
-    network_mode: "service:db"
     environment:
       DATA_SOURCE_NAME: postgresql://cafe:${POSTGRES_PASSWORD:-cafeplanalto-local}@172.20.10.22:5432/cafeplanalto?sslmode=disable
+    networks:
+      gerencia:
+        ipv4_address: 172.20.99.29
     depends_on:
       db:
         condition: service_healthy
     restart: unless-stopped
+
+  route-init-postgres-exporter:
+    image: clab-cafeplanalto-route-init:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.route-init
+    network_mode: "service:postgres-exporter"
+    cap_add: [NET_ADMIN]
+    command:
+      - 172.20.10.0/24
+      - 172.20.99.1
+      - 172.20.20.0/24
+      - 172.20.99.1
+      - 10.0.0.0/29
+      - 172.20.99.1
+    depends_on:
+      postgres-exporter:
+        condition: service_started
+    restart: "no"
 
   nginx-exporter:
     container_name: clab-cafeplanalto-nginx-exporter
