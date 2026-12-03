@@ -304,7 +304,7 @@ return result;
             "mediatype.create",
             {
                 "name": media_name,
-                "type": 3,
+                "type": 4,
                 "parameters": [
                     {"name": "token", "value": bot_token},
                     {"name": "chat_id", "value": chat_id},
@@ -317,7 +317,15 @@ return result;
                 "show_event_menu": 0,
                 "event_menu_url": "",
                 "event_menu_name": "",
-                "message_templates": [],
+                "status": 0,
+                "message_templates": [
+                    {"eventsource": 0, "recovery": 0,
+                     "subject": "PROBLEMA: {EVENT.NAME}",
+                     "message": "Host: {HOST.NAME}\nSeveridade: {EVENT.SEVERITY}\nHora: {EVENT.TIME} {EVENT.DATE}"},
+                    {"eventsource": 0, "recovery": 1,
+                     "subject": "RESOLVIDO: {EVENT.NAME}",
+                     "message": "Host: {HOST.NAME}\nResolvido: {EVENT.RECOVERY.TIME} {EVENT.RECOVERY.DATE}\nDuracao: {EVENT.DURATION}"},
+                ],
             },
         )["mediatypeids"][0]
 
@@ -363,7 +371,7 @@ return result;
                 "evaltype": 0,
                 "conditions": [
                     {
-                        "conditiontype": 5,
+                        "conditiontype": 4,
                         "operator": 5,
                         "value": "3",
                     }
@@ -447,6 +455,85 @@ def main() -> None:
                 "dependencies": [{"triggerid": router_triggers["r-filial"]}],
             },
         )
+
+    for host_name, router in (
+        ("cliente-carga", "r-filial"),
+        ("sonda", "r-filial"),
+        ("api", "r-matriz"),
+        ("dns", "r-matriz"),
+        ("db", "r-matriz"),
+        ("web", "r-matriz"),
+    ):
+        templated = rpc(
+            "trigger.get",
+            {
+                "output": ["triggerid"],
+                "hostids": [host_ids[host_name]],
+                "search": {"description": "Zabbix agent is not available"},
+            },
+        )
+        for trig in templated:
+            rpc(
+                "trigger.update",
+                {
+                    "triggerid": trig["triggerid"],
+                    "dependencies": [{"triggerid": router_triggers[router]}],
+                },
+            )
+
+    # O gatilho "Zabbix agent is not available" vem do template Linux.
+    # Liga cada um ao roteador que fica no caminho, para nao haver cascata.
+    for host_name, router in (
+        ("cliente-carga", "r-filial"),
+        ("sonda", "r-filial"),
+        ("api", "r-matriz"),
+        ("dns", "r-matriz"),
+        ("db", "r-matriz"),
+        ("web", "r-matriz"),
+    ):
+        templated = rpc(
+            "trigger.get",
+            {
+                "output": ["triggerid"],
+                "hostids": [host_ids[host_name]],
+                "search": {"description": "Zabbix agent is not available"},
+            },
+        )
+        for trig in templated:
+            rpc(
+                "trigger.update",
+                {
+                    "triggerid": trig["triggerid"],
+                    "dependencies": [{"triggerid": router_triggers[router]}],
+                },
+            )
+
+    # O gatilho "Zabbix agent is not available" vem do template Linux.
+    # Liga cada um ao roteador que fica no caminho, para nao haver cascata.
+    for host_name, router in (
+        ("cliente-carga", "r-filial"),
+        ("sonda", "r-filial"),
+        ("api", "r-matriz"),
+        ("dns", "r-matriz"),
+        ("db", "r-matriz"),
+        ("web", "r-matriz"),
+    ):
+        templated = rpc(
+            "trigger.get",
+            {
+                "output": ["triggerid"],
+                "hostids": [host_ids[host_name]],
+                "search": {"description": "Zabbix agent is not available"},
+            },
+        )
+        for trig in templated:
+            rpc(
+                "trigger.update",
+                {
+                    "triggerid": trig["triggerid"],
+                    "dependencies": [{"triggerid": router_triggers[router]}],
+                },
+            )
 
     ensure_web_scenario(host_ids["web"])
     ensure_map(host_ids)
