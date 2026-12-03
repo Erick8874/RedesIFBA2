@@ -146,13 +146,29 @@ Execute um cenário por vez. Em cada bloco, aplique a falha, observe as telas pe
 
 Os ensaios cobrem: loja indisponível, banco indisponível, DNS indisponível, falha de WAN/rota, latência e perda na WAN, latência da API, taxa de erros HTTP e consumo rápido do orçamento de erro. Os alertas de taxa de erros e latência precisam de tráfego durante o teste; os comandos abaixo usam um terminal separado para gerar requisições.
 
+#### Endereços das ferramentas
+
+| Ferramenta | Endereço | Onde observar |
+|---|---|---|
+| Zabbix | `http://127.0.0.1:8081` | **Monitoring → Problems**, **Hosts → Latest data**, **Maps** e **Web** |
+| Prometheus | `http://127.0.0.1:9090` | **Status → Targets/Rules**, **Alerts** e **Graph** |
+| Alertmanager | `http://127.0.0.1:9093` | alertas ativos, agrupados e resolvidos |
+| Grafana | `http://127.0.0.1:3000` | dashboards Café Planalto e **Explore** |
+
+No Grafana, use **Explore → Loki** para logs e **Explore → Tempo** para traces da API e do PostgreSQL.
+
 ### 1. Queda do enlace WAN
 
 ```bash
 docker exec clab-cafeplanalto-r-filial ip link set eth1 down
 ```
 
-Observe Zabbix → **Monitoring → Problems/Maps** e Prometheus → **Targets/Alerts** por até 3 minutos. Recupere:
+- **Zabbix:** em **Monitoring → Problems**, procure o ICMP do `r-filial`; em **Hosts → r-filial → Latest data**, confira ping, perda e tempo de resposta; em **Maps**, observe a cascata e o estado do enlace.
+- **Prometheus:** em **Status → Targets**, confira as sondas da filial; em **Alerts**, observe `LojaIndisponivel`; no **Graph**, consulte `up` e `probe_success`.
+- **Grafana:** abra a infraestrutura USE e os painéis das sondas da filial.
+- **Loki:** em **Explore → Loki**, consulte logs associados à perda de tráfego ou indisponibilidade.
+
+Observe por até 3 minutos. Recupere:
 
 ```bash
 docker exec clab-cafeplanalto-r-filial ip link set eth1 up
@@ -164,7 +180,19 @@ docker exec clab-cafeplanalto-r-filial ip link set eth1 up
 docker exec clab-cafeplanalto-r-matriz ip route del 172.20.20.0/24
 ```
 
-Confirme que a WAN continua ativa e que a sonda da filial perde conectividade. Recupere:
+- Confirme que a WAN continua ativa e que a filial perde conectividade:
+
+```bash
+docker exec clab-cafeplanalto-r-filial ip link show eth1
+docker exec clab-cafeplanalto-cliente-carga ping -c 4 172.20.10.20
+```
+
+- **Zabbix:** diferencie o problema de rota em **Problems/Maps** de uma queda física do enlace; confira o ICMP da filial e a interface SNMP do roteador matriz.
+- **Prometheus:** em **Alerts**, procure `LojaIndisponivel`; no **Graph**, consulte `probe_success`.
+- **Grafana:** abra os painéis da sonda HTTP da filial e a infraestrutura USE.
+- **Loki:** procure logs de erro ou falha de acesso registrados durante o teste.
+
+Recupere:
 
 ```bash
 docker exec clab-cafeplanalto-r-matriz ip route replace 172.20.20.0/24 via 10.0.0.2
@@ -176,7 +204,12 @@ docker exec clab-cafeplanalto-r-matriz ip route replace 172.20.20.0/24 via 10.0.
 docker exec clab-cafeplanalto-r-filial tc qdisc replace dev eth1 root netem delay 300ms loss 5%
 ```
 
-Observe a duração Blackbox e os itens ICMP do Zabbix. Remova a falha:
+- **Zabbix:** em **Hosts → r-filial → Latest data**, consulte perda ICMP e latência; em **Problems**, procure problemas de perda/latência.
+- **Prometheus:** no **Graph**, consulte `probe_duration_seconds` e `probe_success`; em **Alerts**, observe `LatenciaFilialElevada`.
+- **Grafana:** abra a infraestrutura USE e o painel de duração das sondas Blackbox da filial.
+- Atenção: o histograma RED mede a API, não o RTT da WAN.
+
+Observe por até 3 minutos. Remova a falha:
 
 ```bash
 docker exec clab-cafeplanalto-r-filial sh -c 'tc qdisc del dev eth1 root 2>/dev/null || true'
@@ -188,7 +221,13 @@ docker exec clab-cafeplanalto-r-filial sh -c 'tc qdisc del dev eth1 root 2>/dev/
 docker stop clab-cafeplanalto-db
 ```
 
-Observe o target `postgres`, `BancoIndisponivel`, a saúde da loja e os logs no Loki. Recupere o banco e reanexe os serviços que compartilham sua rede:
+- **Zabbix:** em **Problems**, procure falhas do template PostgreSQL; em **Hosts → db → Latest data**, consulte os itens do banco e a dependência da aplicação.
+- **Prometheus:** no **Graph**, consulte `pg_up`; em **Status → Targets**, confirme o estado do `postgres-exporter`; em **Alerts**, aguarde `BancoIndisponivel`.
+- **Grafana:** abra o painel RED da aplicação e a infraestrutura USE.
+- **Loki:** em **Explore → Loki**, procure erros da API ao acessar o banco e respostas `503`.
+- **Tempo:** em **Explore → Tempo**, procure traces HTTP com spans PostgreSQL em erro.
+
+Recuperação:
 
 ```bash
 docker start clab-cafeplanalto-db
@@ -211,6 +250,17 @@ while true; do curl -sS -o /dev/null http://127.0.0.1:8080/produtos || true; don
 
 Observe `LatenciaP95Elevada`, `LatenciaFilialElevada`, o painel RED e o cenário web do Zabbix. Como as regras usam uma janela móvel de 5 minutos e `for: 5m`, mantenha o tráfego enquanto aguarda os alertas. Depois interrompa o gerador e recupere:
 
+- **Zabbix:** em **Problems**, procure problemas do cenário web; em **Hosts → web → Latest data**, confira tempo de resposta e status.
+- **Prometheus:** em **Alerts**, procure `LatenciaP95Elevada` e `LatenciaFilialElevada`. No **Graph**, use:
+
+```promql
+histogram_quantile(0.95, sum by (le, rota) (rate(http_request_duration_seconds_bucket[5m])))
+```
+
+- **Grafana:** abra o dashboard da aplicação RED e o painel de SLO de latência.
+- **Loki:** procure logs com rota e duração para correlacionar respostas lentas.
+- **Tempo:** procure traces da API com duração elevada.
+
 ```bash
 make chaos-reset
 ```
@@ -231,6 +281,18 @@ while true; do curl -sS -o /dev/null http://127.0.0.1:8080/produtos || true; don
 
 Observe `TaxaDeErroElevada` e `ConsumoRapidoOrcamentoErro`, além das respostas 5xx no painel RED e no Loki. Os alertas exigem pelo menos 2 minutos de condição. Depois interrompa o gerador e recupere:
 
+- **Zabbix:** em **Problems**, procure falhas do cenário web; em **Hosts → web → Latest data**, confira status HTTP.
+- **Prometheus:** em **Alerts**, procure `TaxaDeErroElevada` e `ConsumoRapidoOrcamentoErro`. No **Graph**, use:
+
+```promql
+100 * sum(rate(http_requests_total{status=~"5.."}[5m]))
+/ clamp_min(sum(rate(http_requests_total[5m])), 0.001)
+```
+
+- **Grafana:** abra o painel RED para respostas 5xx e o painel de consumo do orçamento de erro.
+- **Loki:** procure registros com status `500` e `trace_id`.
+- **Tempo:** procure traces HTTP com respostas de erro.
+
 ```bash
 make chaos-reset
 ```
@@ -243,7 +305,18 @@ Os alvos `make chaos-*` leem `ADMIN_TOKEN` do `.env`.
 docker stop clab-cafeplanalto-dns
 ```
 
-Observe a sonda `blackbox-dns-filial`, o alerta `DNSIndisponivel` e a resolução por nome. Recupere e reanexe o agente/helper ao namespace atualizado:
+- **Zabbix:** em **Problems**, procure falha de resolução ou cenário web por nome; em **Hosts → dns → Latest data**, confira o estado do DNS.
+- **Prometheus:** em **Status → Targets**, procure `blackbox-dns-filial`; em **Alerts**, observe `DNSIndisponivel`. No **Graph**, use `probe_success{job="blackbox-dns-filial"}`.
+- **Grafana:** abra o painel da sonda DNS na infraestrutura USE.
+- **Loki:** procure falhas de resolução registradas pelo cliente de carga.
+
+Teste adicional:
+
+```bash
+docker exec clab-cafeplanalto-cliente-carga dig loja.cafeplanalto.lab
+```
+
+Recupere e reanexe o agente/helper ao namespace atualizado:
 
 ```bash
 docker start clab-cafeplanalto-dns
@@ -256,7 +329,13 @@ docker compose up -d --force-recreate route-init-dns zabbix-agent-dns
 docker stop clab-cafeplanalto-web
 ```
 
-Observe `LojaIndisponivel`, a sonda HTTP da filial e o cenário web do Zabbix por pelo menos 1 minuto. Recupere e reanexe os serviços que compartilham a rede do container:
+- **Zabbix:** em **Problems**, procure falha do cenário web; em **Hosts → web → Latest data**, confira o cenário HTTP; em **Maps**, observe a loja indisponível.
+- **Prometheus:** em **Alerts**, procure `LojaIndisponivel`; em **Status → Targets**, confira a sonda HTTP da filial. No **Graph**, use `probe_success{job="blackbox-http-filial"}`.
+- **Grafana:** abra o painel RED da aplicação e o SLO de disponibilidade.
+- **Loki:** procure logs do Nginx e da API relacionados à indisponibilidade.
+- **Tempo:** confira a redução ou ausência de novos traces HTTP durante a parada.
+
+Observe por pelo menos 1 minuto. Recupere e reanexe os serviços que compartilham a rede do container:
 
 ```bash
 docker start clab-cafeplanalto-web
