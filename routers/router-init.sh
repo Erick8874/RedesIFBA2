@@ -1,4 +1,5 @@
 #!/bin/sh
+# Entrypoint must use LF line endings for Alpine's kernel.
 set -eu
 
 wait_for_interfaces() {
@@ -43,6 +44,21 @@ configure_wan_address() {
   ip addr replace "$router_address" dev eth1
 }
 
+apply_static_routes() {
+  case "$router_name" in
+    r-matriz)
+      ip route replace prohibit 172.20.20.0/24 metric 32760
+      ip route replace 172.20.20.0/24 via 10.0.0.2 metric 100
+      ;;
+    r-filial)
+      ip route replace prohibit 172.20.10.0/24 metric 32760
+      ip route replace prohibit 172.20.99.0/24 metric 32760
+      ip route replace 172.20.10.0/24 via 10.0.0.1 metric 100
+      ip route replace 172.20.99.0/24 via 10.0.0.1 metric 100
+      ;;
+  esac
+}
+
 community="${SNMP_COMMUNITY:-labpublic}"
 case "$community" in
   *[!A-Za-z0-9_-]*|'')
@@ -57,21 +73,26 @@ case "$router_name" in
     configure_wan_address 10.0.0.1/29 10.0.0.1/30
     ip addr replace 172.20.10.1/24 dev eth2
     ip addr replace 172.20.99.1/24 dev eth3
-    ip route replace prohibit 172.20.20.0/24 metric 32760
-    ip route replace 172.20.20.0/24 via 10.0.0.2 metric 100
     ;;
   r-filial)
     configure_wan_address 10.0.0.2/29 10.0.0.2/30
     ip addr replace 172.20.20.1/24 dev eth2
-    ip route replace prohibit 172.20.10.0/24 metric 32760
-    ip route replace prohibit 172.20.99.0/24 metric 32760
-    ip route replace 172.20.10.0/24 via 10.0.0.1 metric 100
-    ip route replace 172.20.99.0/24 via 10.0.0.1 metric 100
     ;;
   *)
     echo "Roteador não reconhecido: ${router_name}" >&2
     exit 2
     ;;
 esac
+
+apply_static_routes
+
+(
+  while true; do
+    if ip link show dev eth1 | grep -q 'state UP'; then
+      apply_static_routes
+    fi
+    sleep 2
+  done
+) &
 
 exec snmpd -f -Lo -C -c /etc/snmp/snmpd.conf

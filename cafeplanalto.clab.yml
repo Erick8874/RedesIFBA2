@@ -4,7 +4,7 @@ mgmt:
   network: clab-cafeplanalto-oob
   bridge: cp-oob
   ipv4-subnet: 172.30.0.0/24
-  ipv4-gw: 172.31.0.254
+  ipv4-gw: 172.30.0.254
 
 topology:
   nodes:
@@ -13,7 +13,7 @@ topology:
       image: clab-cafeplanalto-router:latest
       image-pull-policy: Never
       restart-policy: "no"
-      mgmt-ipv4: 172.31.0.2
+      mgmt-ipv4: 172.30.0.2
       env:
         ROUTER_NAME: r-matriz
         SNMP_COMMUNITY: ${SNMP_COMMUNITY}
@@ -27,7 +27,7 @@ topology:
       image: clab-cafeplanalto-router:latest
       image-pull-policy: Never
       restart-policy: "no"
-      mgmt-ipv4: 172.31.0.3
+      mgmt-ipv4: 172.30.0.3
       env:
         ROUTER_NAME: r-filial
         SNMP_COMMUNITY: ${SNMP_COMMUNITY}

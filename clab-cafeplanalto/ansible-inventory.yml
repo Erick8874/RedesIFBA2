@@ -18,6 +18,6 @@ all:
     linux:
       hosts:
         clab-cafeplanalto-r-filial:
-          ansible_host: 172.31.0.3
+          ansible_host: 172.30.0.3
         clab-cafeplanalto-r-matriz:
-          ansible_host: 172.31.0.2
+          ansible_host: 172.30.0.2

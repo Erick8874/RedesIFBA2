@@ -77,13 +77,13 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Duração da sonda HTTP vista da filial",
+      "title": "p95 da loja vista da filial",
       "gridPos": {"x": 0, "y": 24, "w": 24, "h": 7},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [{
-        "expr": "probe_duration_seconds{job=\"blackbox-http-filial\",alvo=\"loja\"}",
+        "expr": "quantile_over_time(0.95, probe_duration_seconds{job=\"blackbox-http-filial\",alvo=\"loja\"}[5m])",
         "refId": "A",
-        "legendFormat": "loja pela WAN"
+        "legendFormat": "p95 loja pela WAN"
       }],
       "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
       "options": {"legend": {"showLegend": true}, "tooltip": {"mode": "single"}}

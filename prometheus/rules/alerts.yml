@@ -9,7 +9,7 @@ groups:
           probe_success{job="blackbox-http-filial",alvo="loja"} == 0
           or up{job="blackbox-http-filial"} == 0
           or absent(probe_success{job="blackbox-http-filial",alvo="loja"})
-        for: 1m
+        for: 0s
         labels:
           severity: critical
         annotations:
@@ -21,7 +21,7 @@ groups:
           probe_success{job="blackbox-dns-filial",alvo="dns"} == 0
           or up{job="blackbox-dns-filial"} == 0
           or absent(probe_success{job="blackbox-dns-filial",alvo="dns"})
-        for: 1m
+        for: 0s
         labels:
           severity: warning
         annotations:
@@ -33,7 +33,7 @@ groups:
           probe_success{job="blackbox-icmp-filial",alvo="roteador-wan"} == 0
           or up{job="blackbox-icmp-filial"} == 0
           or absent(probe_success{job="blackbox-icmp-filial",alvo="roteador-wan"})
-        for: 1m
+        for: 0s
         labels:
           severity: warning
         annotations:
@@ -42,7 +42,7 @@ groups:
 
       - alert: TargetScrapeIndisponivel
         expr: up{job!="prometheus"} == 0
-        for: 1m
+        for: 0s
         labels:
           severity: warning
         annotations:
@@ -54,7 +54,7 @@ groups:
           pg_up == 0
           or up{job="postgres"} == 0
           or absent(up{job="postgres"})
-        for: 1m
+        for: 0s
         labels:
           severity: critical
         annotations:
@@ -67,7 +67,7 @@ groups:
           /
           clamp_min(sum(rate(http_requests_total{rota!="/metrics"}[5m])), 0.001)
           > 0.05
-        for: 2m
+        for: 0s
         labels:
           severity: warning
         annotations:
@@ -79,7 +79,7 @@ groups:
           histogram_quantile(0.95,
             sum by (le) (rate(http_request_duration_seconds_bucket{rota!="/metrics"}[5m]))
           ) > 0.3
-        for: 5m
+        for: 0s
         labels:
           severity: warning
         annotations:
@@ -88,7 +88,7 @@ groups:
 
       - alert: LatenciaFilialElevada
         expr: probe_duration_seconds{job="blackbox-http-filial",alvo="loja"} > 0.3
-        for: 5m
+        for: 0s
         labels:
           severity: warning
         annotations:
@@ -102,7 +102,7 @@ groups:
             /
             clamp_min(sum(rate(http_requests_total{rota!="/metrics"}[5m])), 0.001)
           ) / (1 - 0.995) > 14.4
-        for: 2m
+        for: 0s
         labels:
           severity: critical
         annotations:

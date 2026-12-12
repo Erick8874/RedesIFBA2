@@ -135,6 +135,10 @@ containerlab inspect -t cafeplanalto.clab.yml
 docker exec clab-cafeplanalto-cliente-carga ip route
 docker exec clab-cafeplanalto-cliente-carga dig loja.cafeplanalto.lab
 docker exec clab-cafeplanalto-cliente-carga traceroute -n 172.20.10.20
+docker exec clab-cafeplanalto-cliente-carga curl -sS -X POST \
+  http://loja.cafeplanalto.lab/pedidos \
+  -H 'Content-Type: application/json' \
+  -d '{"produto_id":1,"quantidade":1}'
 curl -s http://127.0.0.1:8080/metrics | grep -E 'http_requests_total|pedidos_criados_total|pedidos_valor_reais_total|db_pool_conexoes_em_uso'
 ```
 
@@ -168,7 +172,7 @@ docker exec clab-cafeplanalto-r-filial ip link set eth1 down
 - **Grafana:** abra a infraestrutura USE e os painéis das sondas da filial.
 - **Loki:** em **Explore → Loki**, consulte logs associados à perda de tráfego ou indisponibilidade.
 
-Observe por até 3 minutos. Recupere:
+Observe imediatamente; o trigger ICMP usa o último valor (`last()`), sem período de espera. Recupere:
 
 ```bash
 docker exec clab-cafeplanalto-r-filial ip link set eth1 up
@@ -206,10 +210,10 @@ docker exec clab-cafeplanalto-r-filial tc qdisc replace dev eth1 root netem dela
 
 - **Zabbix:** em **Hosts → r-filial → Latest data**, consulte perda ICMP e latência; em **Problems**, procure problemas de perda/latência.
 - **Prometheus:** no **Graph**, consulte `probe_duration_seconds` e `probe_success`; em **Alerts**, observe `LatenciaFilialElevada`.
-- **Grafana:** abra a infraestrutura USE e o painel de duração das sondas Blackbox da filial.
-- Atenção: o histograma RED mede a API, não o RTT da WAN.
+- **Grafana:** abra o painel RED e consulte `p95 da loja vista da filial`; o painel usa a duração da sonda Blackbox da filial.
+- Atenção: o histograma RED da API mede o processamento interno, não o RTT da WAN.
 
-Observe por até 3 minutos. Remova a falha:
+Observe imediatamente; o trigger ICMP usa o último valor (`last()`), sem período de espera. Remova a falha:
 
 ```bash
 docker exec clab-cafeplanalto-r-filial sh -c 'tc qdisc del dev eth1 root 2>/dev/null || true'
@@ -230,8 +234,7 @@ docker stop clab-cafeplanalto-db
 Recuperação:
 
 ```bash
-docker start clab-cafeplanalto-db
-docker compose up -d --force-recreate route-init-db postgres-exporter zabbix-agent-db
+make restore-db
 ```
 
 ### 5. API lenta e latência p95
@@ -248,7 +251,7 @@ Terminal 2 — mantenha as requisições até o alerta ficar ativo; interrompa c
 while true; do curl -sS -o /dev/null http://127.0.0.1:8080/produtos || true; done
 ```
 
-Observe `LatenciaP95Elevada`, `LatenciaFilialElevada`, o painel RED e o cenário web do Zabbix. Como as regras usam uma janela móvel de 5 minutos e `for: 5m`, mantenha o tráfego enquanto aguarda os alertas. Depois interrompa o gerador e recupere:
+Observe `LatenciaP95Elevada`, `LatenciaFilialElevada`, o painel RED e o cenário web do Zabbix. As regras usam uma janela móvel de 5 minutos, mas `for: 0s`; mantenha o tráfego para que a expressão tenha dados. Depois interrompa o gerador e recupere:
 
 - **Zabbix:** em **Problems**, procure problemas do cenário web; em **Hosts → web → Latest data**, confira tempo de resposta e status.
 - **Prometheus:** em **Alerts**, procure `LatenciaP95Elevada` e `LatenciaFilialElevada`. No **Graph**, use:
@@ -279,7 +282,7 @@ Terminal 2 — mantenha as requisições até os alertas ficarem ativos; interro
 while true; do curl -sS -o /dev/null http://127.0.0.1:8080/produtos || true; done
 ```
 
-Observe `TaxaDeErroElevada` e `ConsumoRapidoOrcamentoErro`, além das respostas 5xx no painel RED e no Loki. Os alertas exigem pelo menos 2 minutos de condição. Depois interrompa o gerador e recupere:
+Observe `TaxaDeErroElevada` e `ConsumoRapidoOrcamentoErro`, além das respostas 5xx no painel RED e no Loki. Os alertas usam `for: 0s`; mantenha o tráfego para que a expressão tenha dados. Depois interrompa o gerador e recupere:
 
 - **Zabbix:** em **Problems**, procure falhas do cenário web; em **Hosts → web → Latest data**, confira status HTTP.
 - **Prometheus:** em **Alerts**, procure `TaxaDeErroElevada` e `ConsumoRapidoOrcamentoErro`. No **Graph**, use:
@@ -319,8 +322,7 @@ docker exec clab-cafeplanalto-cliente-carga dig loja.cafeplanalto.lab
 Recupere e reanexe o agente/helper ao namespace atualizado:
 
 ```bash
-docker start clab-cafeplanalto-dns
-docker compose up -d --force-recreate route-init-dns zabbix-agent-dns
+make restore-dns
 ```
 
 ### 8. Loja indisponível
@@ -335,7 +337,7 @@ docker stop clab-cafeplanalto-web
 - **Loki:** procure logs do Nginx e da API relacionados à indisponibilidade.
 - **Tempo:** confira a redução ou ausência de novos traces HTTP durante a parada.
 
-Observe por pelo menos 1 minuto. Recupere e reanexe os serviços que compartilham a rede do container:
+Observe imediatamente; os alertas usam `for: 0s`. Recupere e reanexe os serviços que compartilham a rede do container:
 
 ```bash
 docker start clab-cafeplanalto-web

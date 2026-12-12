@@ -1,5 +1,6 @@
 FROM python:3.12-alpine
-RUN apk add --no-cache bind-tools busybox-extras iproute2
+RUN apk add --no-cache bind-tools busybox-extras curl iproute2 libcap \
+    && setcap cap_net_raw+ep /bin/busybox
 COPY app/load_generator.py /app/load_generator.py
 USER 10001:10001
 CMD ["python", "-u", "/app/load_generator.py"]

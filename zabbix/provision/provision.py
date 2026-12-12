@@ -32,7 +32,7 @@ def rpc(method: str, params: dict[str, Any]) -> Any:
         headers={"Content-Type": "application/json-rpc"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with urllib.request.urlopen(request, timeout=60) as response:
             result = json.load(response)
     except (urllib.error.URLError, TimeoutError) as exc:
         raise RuntimeError(f"Zabbix API indisponível: {exc}") from exc
@@ -84,6 +84,13 @@ def ensure_host(
 ) -> str:
     existing = rpc("host.get", {"filter": {"host": [name]}})
     if existing:
+        rpc(
+            "host.update",
+            {
+                "hostid": existing[0]["hostid"],
+                "macros": macros or [{"macro": "{$SNMP_COMMUNITY}", "value": SNMP_COMMUNITY}],
+            },
+        )
         return existing[0]["hostid"]
     interface: dict[str, Any] = {
         "type": 2 if snmp else 1,
@@ -108,6 +115,29 @@ def ensure_host(
     if template_ids:
         params["templates"] = [{"templateid": template_id} for template_id in template_ids]
     return rpc("host.create", params)["hostids"][0]
+
+
+def ensure_zabbix_server_host(linux_template_id: str) -> None:
+    hosts = rpc(
+        "host.get",
+        {
+            "filter": {"host": ["Zabbix server"]},
+            "selectParentTemplates": ["templateid"],
+        },
+    )
+    if not hosts:
+        raise RuntimeError("Host interno 'Zabbix server' não encontrado.")
+    linked_templates = {
+        template["templateid"] for template in hosts[0].get("parentTemplates", [])
+    }
+    if linux_template_id in linked_templates:
+        rpc(
+            "host.update",
+            {
+                "hostid": hosts[0]["hostid"],
+                "templates_clear": [{"templateid": linux_template_id}],
+            },
+        )
 
 
 def ensure_item(host_id: str, name: str, key: str, value_type: int) -> str:
@@ -176,19 +206,19 @@ def ensure_icmp_monitoring(
         "unavailable": ensure_trigger(
             host_id,
             f"{host_name}: indisponível por ICMP",
-            f"max(/{host_name}/{ping_key},3m)=0",
+            f"last(/{host_name}/{ping_key})=0",
             4,
         ),
         "loss": ensure_trigger(
             host_id,
             f"{host_name}: perda ICMP acima de 20%",
-            f"avg(/{host_name}/{loss_key},5m)>20",
+            f"last(/{host_name}/{loss_key})>20",
             2,
         ),
         "latency": ensure_trigger(
             host_id,
             f"{host_name}: latência ICMP acima de 300 ms",
-            f"avg(/{host_name}/{latency_key},5m)>0.3",
+            f"last(/{host_name}/{latency_key})>0.3",
             2,
         ),
     }
@@ -212,7 +242,7 @@ def ensure_agent_trigger(host_id: str, host_name: str) -> str:
     return ensure_trigger(
         host_id,
         f"{host_name}: agente indisponível",
-        f"max(/{host_name}/agent.ping,3m)=0",
+        f"last(/{host_name}/agent.ping)=0",
         4,
     )
 
@@ -547,6 +577,8 @@ def main() -> None:
     if not postgres_template:
         raise RuntimeError("Template oficial 'PostgreSQL by Zabbix agent 2' não encontrado.")
 
+    ensure_zabbix_server_host(linux_template)
+
     definitions = {
         "dns": ("172.20.10.10", False, [linux_template], []),
         "web": (
@@ -554,7 +586,7 @@ def main() -> None:
             False,
             [linux_template, nginx_template],
             [
-                {"macro": "{$NGINX.STUB_STATUS.HOST}", "value": "127.0.0.1"},
+                {"macro": "{$NGINX.STUB_STATUS.HOST}", "value": "172.20.10.20"},
                 {"macro": "{$NGINX.STUB_STATUS.PATH}", "value": "/nginx_status"},
                 {"macro": "{$NGINX.STUB_STATUS.PORT}", "value": "80"},
             ],
@@ -587,7 +619,10 @@ def main() -> None:
             macros=macros or [{"macro": "{$SNMP_COMMUNITY}", "value": SNMP_COMMUNITY}],
         )
 
-    icmp_targets = {"cliente-carga": "172.20.20.20", "sonda": "172.20.20.30"}
+    icmp_targets = {
+        "cliente-carga": "172.20.20.20,10",
+        "sonda": "172.20.20.30,10",
+    }
     icmp_triggers = {
         name: ensure_icmp_monitoring(host_ids[name], name, icmp_targets.get(name))
         for name in ("r-matriz", "r-filial", "cliente-carga", "sonda")
@@ -596,9 +631,29 @@ def main() -> None:
         name: ensure_agent_trigger(host_ids[name], name)
         for name in ("dns", "web", "api", "db", "cliente-carga", "sonda")
     }
+    postgres_tcp_key = "net.tcp.service[tcp,172.20.10.22,5432]"
+    ensure_item(host_ids["db"], "PostgreSQL TCP", postgres_tcp_key, 3)
+    ensure_trigger(
+        host_ids["db"],
+        "db: PostgreSQL indisponível por TCP",
+        f"last(/db/{postgres_tcp_key})=0",
+        4,
+    )
+    r_filial_unavailable = icmp_triggers["r-filial"]["unavailable"]
+    for trigger_id in (
+        icmp_triggers["r-filial"]["loss"],
+        icmp_triggers["r-filial"]["latency"],
+    ):
+        rpc(
+            "trigger.update",
+            {
+                "triggerid": trigger_id,
+                "dependencies": [{"triggerid": r_filial_unavailable}],
+            },
+        )
     for name in ("cliente-carga", "sonda"):
         dependencies = [
-            {"triggerid": icmp_triggers["r-filial"]["unavailable"]}
+            {"triggerid": r_filial_unavailable}
         ]
         for trigger_id in (
             agent_triggers[name],

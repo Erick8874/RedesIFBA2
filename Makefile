@@ -1,4 +1,4 @@
-.PHONY: up down status logs provision test validate demo chaos-latency chaos-errors chaos-reset
+.PHONY: up down status logs provision test validate demo restore-db restore-dns chaos-latency chaos-errors chaos-reset
 
 ADMIN_TOKEN ?= $(shell sed -n 's/^ADMIN_TOKEN=//p' .env 2>/dev/null | tail -n 1)
 export ADMIN_TOKEN
@@ -21,6 +21,14 @@ logs:
 
 provision:
 	docker compose run --rm zabbix-provision
+
+restore-db:
+	docker start clab-cafeplanalto-db
+	docker compose up -d --force-recreate route-init-db postgres-exporter zabbix-agent-db
+
+restore-dns:
+	docker start clab-cafeplanalto-dns
+	docker compose up -d --force-recreate route-init-dns zabbix-agent-dns
 
 test:
 	python3 -m pytest -q

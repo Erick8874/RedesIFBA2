@@ -173,6 +173,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.load-generator
+    cap_add: [NET_RAW]
+    security_opt:
+      - seccomp=unconfined
     environment:
       STORE_URL: http://loja.cafeplanalto.lab
       REQUESTS_PER_SECOND: ${REQUESTS_PER_SECOND:-8}
@@ -464,7 +467,7 @@ services:
       - --path.rootfs=/host
       - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
     volumes:
-      - /:/host:ro,rslave
+      - /:/host:ro
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
     networks:
@@ -624,7 +627,7 @@ services:
     command: ["-config.file=/etc/promtail/promtail.yml"]
     volumes:
       - ./loki/promtail.yml:/etc/promtail/promtail.yml:ro
-      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       - promtail-positions:/run/promtail
     networks:
       gerencia:

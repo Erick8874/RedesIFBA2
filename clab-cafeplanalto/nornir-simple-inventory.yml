@@ -23,9 +23,9 @@ r-filial:
     username: 
     password: 
     platform: linux
-    hostname: 172.31.0.3
+    hostname: 172.30.0.3
 r-matriz:
     username: 
     password: 
     platform: linux
-    hostname: 172.31.0.2
+    hostname: 172.30.0.2
