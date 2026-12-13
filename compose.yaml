@@ -399,6 +399,7 @@ services:
 
   zabbix-provision:
     container_name: clab-cafeplanalto-zabbix-provision
+    profiles: ["manual"]
     build: ./zabbix/provision
     environment:
       ZABBIX_API_URL: http://172.20.99.11:8080/api_jsonrpc.php

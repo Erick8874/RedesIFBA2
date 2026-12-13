@@ -1,256 +1,191 @@
-# COMANDOS PARA OS TESTES - CAFÉ PLANALTO
-# Execute no PowerShell, dentro da pasta do projeto.
+# COMANDOS DE DEMONSTRACAO - CAFE PLANALTO
+# Execute em Bash/Linux, na raiz do repositorio.
+#
+# PRE-REQUISITOS PARA O ZABBIX:
+# - O .env deve conter ZABBIX_ADMIN_PASSWORD com a senha ATUAL do usuario Admin.
+#   O Makefile preserva essa senha; sem .env, o padrao "zabbix" pode ser recusado.
+# - Para notificacao no celular, configure TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID.
+#   Exemplo de nomes das variaveis (preencha somente localmente):
+#   ZABBIX_ADMIN_PASSWORD=senha-atual-do-Admin
+#   TELEGRAM_BOT_TOKEN=token-do-bot
+#   TELEGRAM_CHAT_ID=id-do-chat
+# - Nao grave nem mostre os valores secretos no video.
 
 # ========================================
-# PREPARAÇÃO
+# PREPARACAO
 # ========================================
 
+make validate
+make status
 docker compose ps
 docker compose logs --tail=10 cliente-carga
-docker ps --format "table {{.Names}}`t{{.Status}}" | Select-String "r-matriz|r-filial"
 
-# O cliente-carga deve mostrar respostas 200 e 201.
+# Antes de gravar, confirme no Zabbix que hosts, triggers e mapa carregaram.
+# Se necessario, corrija ZABBIX_ADMIN_PASSWORD no .env e execute:
+make provision
 
 
 # ========================================
-# TAREFA 1 - Reconstruir do zero
+# TAREFA 1 - RECONSTRUIR E TESTAR PELA FILIAL
 # ========================================
 
-# Destruir Compose e volumes
-docker compose down -v --remove-orphans
+# Recria containers e topologia em sequencia, sem alterar arquivos entre eles.
+# Os volumes de dados sao preservados.
+make down && make up
 
-# Destruir Containerlab
-docker run --rm --privileged --network host --pid host `
-  -v /var/run/docker.sock:/var/run/docker.sock `
-  -v "C:\Users\Erick\.copilot\session-state\849665a3-94e6-4287-b927-b48ced999256\files\containerlab:/containerlab" `
-  -v "D:\IFBA\4 Semestre\Redes\RedesTrabalho2\RedesIFBA2:/work" `
-  alpine:3.21 sh -c 'apk add --no-cache iproute2 iptables bridge-utils util-linux procps curl ca-certificates >/dev/null; chmod +x /containerlab/containerlab; cd /work; /containerlab/containerlab destroy -t cafeplanalto.clab.yml --cleanup'
+# Confirme que cliente-carga esta ativo e no segmento da filial.
+make status
+docker exec clab-cafeplanalto-cliente-carga ip route
 
-# Construir roteador e iniciar Compose
-docker build -t clab-cafeplanalto-router:latest ./routers
-docker compose up -d --build --remove-orphans
+# Criar pedido pela filial usando o nome DNS da loja.
+docker exec clab-cafeplanalto-cliente-carga curl -fsS \
+  -X POST http://loja.cafeplanalto.lab/pedidos \
+  -H 'Content-Type: application/json' \
+  -d '{"produto_id":1,"quantidade":1}'
 
-# Implantar Containerlab
-docker run --rm --privileged --network host --pid host `
-  -v /var/run/docker.sock:/var/run/docker.sock `
-  -v "C:\Users\Erick\.copilot\session-state\849665a3-94e6-4287-b927-b48ced999256\files\containerlab:/containerlab" `
-  -v "D:\IFBA\4 Semestre\Redes\RedesTrabalho2\RedesIFBA2:/work" `
-  alpine:3.21 sh -c 'apk add --no-cache iproute2 iptables bridge-utils util-linux procps curl ca-certificates >/dev/null; chmod +x /containerlab/containerlab; cd /work; SNMP_COMMUNITY=labpublic /containerlab/containerlab deploy -t cafeplanalto.clab.yml'
-
-# Provisionar Zabbix
-docker compose run --rm zabbix-provision
-
-# Criar pedido pela filial
-'{"produto_id":1,"quantidade":1}' |
-docker exec -i clab-cafeplanalto-cliente-carga curl -sS `
-  -X POST http://loja.cafeplanalto.lab/pedidos `
-  -H "Content-Type: application/json" `
-  --data-binary '@-'
-
-# Mostrar traceroute
+# Mostrar o caminho ate a loja: r-filial, r-matriz e destino.
 docker exec clab-cafeplanalto-cliente-carga traceroute -n 172.20.10.20
 
-# Resultado esperado:
-# 172.20.20.1  # r-filial
-# 10.0.0.1     # r-matriz
-# 172.20.10.20 # loja
+# Opcional: se "do zero" exigir apagar tambem os bancos e historicos,
+# descomente e execute sabendo que a remocao de volumes e irreversivel:
+# make down && docker compose down -v --remove-orphans && make up
 
 
 # ========================================
-# TAREFA 2 - Queda do r-filial
+# TAREFA 2 - QUEDA DO R-FILIAL NO ZABBIX
 # ========================================
 
-# Derrubar enlace
-docker exec clab-cafeplanalto-r-filial ip link set eth1 down
-Start-Sleep -Seconds 30
+# Antes da falha, deixe abertas as telas Monitoring -> Problems e Maps.
+# Para notificacao no celular, o Telegram precisa estar configurado no .env.
+
+# Derrubar o roteador e aguardar a deteccao.
+docker stop clab-cafeplanalto-r-filial
+sleep 30
 
 # No Zabbix:
-# Monitoring -> Problems
-# Procure: r-filial: indisponível por ICMP
-# Monitoring -> Maps -> Café Planalto - topologia
+# - Monitoring -> Problems: deve ficar apenas o problema do r-filial,
+#   sem cascata para cliente-carga/sonda.
+# - Monitoring -> Maps -> Cafe Planalto - topologia: confira a cor do enlace.
+# - Confira a notificacao recebida no Telegram.
 
-# Religar enlace
-docker exec clab-cafeplanalto-r-filial ip link set eth1 up
-Start-Sleep -Seconds 5
-
-# Confirmar rotas restauradas
+# Religar o roteador e conferir as rotas estaticas.
+docker start clab-cafeplanalto-r-filial
+sleep 10
 docker exec clab-cafeplanalto-r-filial ip route
 
-# Devem reaparecer:
-# 172.20.10.0/24 via 10.0.0.1
-# 172.20.99.0/24 via 10.0.0.1
-
-# Observação:
-# O Telegram está desligado; não é possível demonstrar a notificação no celular.
+# Devem existir rotas para 172.20.10.0/24 e 172.20.99.0/24 via 10.0.0.1.
+# Aguarde o problema ser resolvido e confira a recuperacao no mapa.
 
 
 # ========================================
-# TAREFA 3 - Erros 500
+# TAREFA 3 - ERROS 500 NO GRAFANA E LOKI
 # ========================================
 
-# Ativar 20% de erros
-'{"taxa_erro":0.2}' |
-docker exec -i clab-cafeplanalto-cliente-carga curl -sS `
-  -X POST http://loja.cafeplanalto.lab/admin/caos `
-  -H "X-Admin-Token: somente-laboratorio-local" `
-  -H "Content-Type: application/json" `
-  --data-binary '@-'
+# Confirme que cliente-carga esta gerando trafego.
+docker compose logs --tail=10 cliente-carga
 
-Start-Sleep -Seconds 20
+# Ativar injecao de 20% de erros.
+make chaos-errors
+sleep 30
 
-# Confirmar respostas 500
-docker compose logs --tail=20 cliente-carga
+# Conferir requests 500 nos logs dos containers.
+docker compose logs --since=2m api
 
-# No Grafana:
-# Café Planalto - Aplicação (RED)
-# Observe Errors - respostas 5xx (%)
-# Clique em Abrir logs de erro no Loki
+# No Grafana, abra o dashboard Aplicacao (RED):
+# - veja o painel de respostas 5xx;
+# - clique em "Abrir logs de erro no Loki".
+# No Prometheus -> Alerts, confira TaxaDeErroElevada.
 
-# No Prometheus:
-# Alerts -> TaxaDeErroElevada -> Firing
+# Desativar a injecao de erros.
+make chaos-reset
 
-# Desativar caos
-'{"latencia_ms":0,"taxa_erro":0}' |
-docker exec -i clab-cafeplanalto-cliente-carga curl -sS `
-  -X POST http://loja.cafeplanalto.lab/admin/caos `
-  -H "X-Admin-Token: somente-laboratorio-local" `
-  -H "Content-Type: application/json" `
-  --data-binary '@-'
-
-Start-Sleep -Seconds 20
-
-# No Prometheus, confirme que TaxaDeErroElevada desapareceu.
+# A regra usa uma janela de taxa de 5 minutos; aguarde a janela esvaziar
+# antes de mostrar o alerta como resolvido.
+# sleep 300
 
 
 # ========================================
-# TAREFA 4 - Banco parado
+# TAREFA 4 - PARADA E RECUPERACAO DO BANCO
 # ========================================
 
-# Confirmar saúde antes
-docker exec clab-cafeplanalto-cliente-carga curl -sS `
-  -o /dev/null -w "%{http_code}`n" `
-  http://loja.cafeplanalto.lab/health
+# Mostrar /health funcionando antes da falha (esperado: HTTP 200).
+curl -sS -o /dev/null -w 'HTTP %{http_code}\n' \
+  http://127.0.0.1:8080/health
 
-# Deve retornar 200.
-
-# Parar banco
+# Parar o banco.
 docker stop clab-cafeplanalto-db
-Start-Sleep -Seconds 30
+sleep 20
 
-# Confirmar falha
-docker exec clab-cafeplanalto-cliente-carga curl -sS `
-  -o /dev/null -w "%{http_code}`n" `
-  http://loja.cafeplanalto.lab/health
+# Mostrar /health indisponivel (esperado: HTTP 503).
+curl -sS -o /dev/null -w 'HTTP %{http_code}\n' \
+  http://127.0.0.1:8080/health
 
-# Deve retornar 503.
+# No Zabbix, mostre o trigger do PostgreSQL.
+# No Grafana -> Explore -> Loki, consulte:
+# {job="containers"} | json | status >= 500
+# Isso mostra as requisicoes 503 da API durante a falha do banco.
 
-# No Zabbix:
-# Monitoring -> Problems
-# Procure: db: PostgreSQL indisponível por TCP
+# Recuperar o banco e os servicos que compartilham seu namespace de rede.
+make restore-db
+sleep 20
 
-# No Prometheus, consulte:
-# pg_up
-
-# Deve retornar 0.
-
-# No Loki, consulte:
-# {container="clab-cafeplanalto-api"} | json | status >= 500
-
-# Restaurar banco
-docker start clab-cafeplanalto-db
-docker compose up -d --force-recreate route-init-db postgres-exporter zabbix-agent-db
-Start-Sleep -Seconds 30
-
-# Confirmar recuperação
-docker compose exec -T db pg_isready -U cafe -d cafeplanalto
-docker exec clab-cafeplanalto-cliente-carga curl -sS `
-  -o /dev/null -w "%{http_code}`n" `
-  http://loja.cafeplanalto.lab/health
-
-# O /health deve voltar a 200.
+# Confirmar que /health voltou a HTTP 200.
+curl -fsS -o /dev/null -w 'HTTP %{http_code}\n' \
+  http://127.0.0.1:8080/health
 
 
 # ========================================
-# TAREFA 5 - Degradar a WAN
+# TAREFA 5 - LATENCIA E PERDA NA WAN
 # ========================================
 
-# Aplicar atraso e perda
-docker exec clab-cafeplanalto-r-filial tc qdisc replace `
-  dev eth1 root netem delay 300ms loss 5%
-
-# Confirmar regra
-docker exec clab-cafeplanalto-r-filial tc qdisc show dev eth1
-
-# Medir pela filial
+# Medir a latencia de referencia pela filial.
 docker exec clab-cafeplanalto-cliente-carga ping -c 5 10.0.0.1
 
-# Resultado esperado:
-# - Aproximadamente 300 ms
-# - Perda de pacotes
+# Aplicar atraso de 300 ms e perda de 5% na WAN do roteador filial.
+docker exec clab-cafeplanalto-r-filial \
+  tc qdisc replace dev eth1 root netem delay 300ms loss 5%
 
-Start-Sleep -Seconds 30
+# Confirmar a regra e medir novamente.
+docker exec clab-cafeplanalto-r-filial tc qdisc show dev eth1
+docker exec clab-cafeplanalto-cliente-carga ping -c 5 10.0.0.1
 
-# No Zabbix:
-# Hosts -> r-filial -> Latest data
-# Observe latência ICMP = 0.3
-# Hosts -> cliente-carga -> Latest data
-# Observe perda ICMP = 10%
+# No Zabbix -> Hosts -> r-filial -> Latest data, mostre latencia/perda ICMP.
+# No Grafana, mostre o p95 da sonda HTTP da filial.
+# A trigger de perda configurada no Zabbix dispara acima de 20%;
+# com perda de 5%, mostre o valor em Latest data.
 
-# No Grafana/Prometheus, consulte:
-# quantile_over_time(
-#   0.95,
-#   probe_duration_seconds{
-#     job="blackbox-http-filial",
-#     alvo="loja"
-#   }[30s]
-# )
-
-# Remover degradação
+# Remover a regra e confirmar a normalizacao.
 docker exec clab-cafeplanalto-r-filial tc qdisc del dev eth1 root
-Start-Sleep -Seconds 30
-
-# Confirmar normalização
-docker exec clab-cafeplanalto-r-filial tc qdisc show dev eth1
 docker exec clab-cafeplanalto-cliente-carga ping -c 5 10.0.0.1
 
 
 # ========================================
-# BÔNUS - DNS parado
+# BONUS - DNS PARADO
 # ========================================
 
-# Parar DNS
+# Parar DNS.
 docker stop clab-cafeplanalto-dns
-Start-Sleep -Seconds 30
+sleep 20
 
-# Testar pelo nome
-docker exec clab-cafeplanalto-cliente-carga curl -sS `
-  -o /dev/null -w "nome=%{http_code}`n" `
-  http://loja.cafeplanalto.lab/
+# Pela filial, a consulta pelo nome deve falhar.
+docker exec clab-cafeplanalto-cliente-carga \
+  curl --connect-timeout 5 -sS http://loja.cafeplanalto.lab/
 
-# Deve falhar.
-
-# Testar pelo IP
-docker exec clab-cafeplanalto-cliente-carga curl -sS `
-  -o /dev/null -w "ip=%{http_code}`n" `
-  http://172.20.10.20/
-
-# Deve retornar 200.
+# Pelo IP, a loja deve continuar respondendo HTTP 200.
+docker exec clab-cafeplanalto-cliente-carga \
+  curl -sS -o /dev/null -w 'HTTP %{http_code}\n' http://172.20.10.20/
 
 # No Prometheus, consulte:
 # probe_success{job="blackbox-dns-filial"}
+# O valor deve cair para 0.
 
-# O valor deve ser 0.
+# Restaurar DNS, rotas e agente.
+make restore-dns
+sleep 20
 
-# Restaurar DNS
-docker start clab-cafeplanalto-dns
-docker compose up -d --force-recreate route-init-dns zabbix-agent-dns
-Start-Sleep -Seconds 30
-
-# Confirmar recuperação
-docker exec clab-cafeplanalto-cliente-carga dig +short loja.cafeplanalto.lab
-docker exec clab-cafeplanalto-cliente-carga curl -sS `
-  -o /dev/null -w "%{http_code}`n" `
+# Confirmar DNS e loja recuperados pela filial.
+docker exec clab-cafeplanalto-cliente-carga \
+  dig +short loja.cafeplanalto.lab
+docker exec clab-cafeplanalto-cliente-carga \
+  curl -sS -o /dev/null -w 'HTTP %{http_code}\n' \
   http://loja.cafeplanalto.lab/
-
-# A resolução deve retornar 172.20.10.20.
-# O curl deve retornar 200.

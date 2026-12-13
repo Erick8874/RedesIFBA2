@@ -34,6 +34,8 @@ make up
 
 O `make up` constrói a imagem dos roteadores, inicia aplicação/monitoramento pelo Compose e implanta os roteadores e enlaces pelo Containerlab. O serviço `zabbix-provision` autentica na API do frontend e configura hosts, templates, cenário web e mapa. A primeira inicialização pode levar alguns minutos enquanto os bancos são criados.
 
+Os bancos mantêm os dados e as senhas iniciais nos volumes. Se as variáveis de senha mudarem ou o `.env` for removido depois da primeira inicialização, `make up` sincroniza as senhas dos usuários PostgreSQL com a configuração atual antes de iniciar os serviços, sem apagar os dados. O mesmo comando redefine a senha do administrador do Grafana para o valor configurado em `GRAFANA_ADMIN_PASSWORD` (padrão `admin-local`), aguarda o frontend do Zabbix ficar saudável e executa o provisionamento. Portanto, uma senha do Grafana alterada manualmente será redefinida na próxima execução de `make up`. A senha do usuário `Admin` do Zabbix não é redefinida: configure `ZABBIX_ADMIN_PASSWORD` no `.env` com a senha atual do frontend para o provisionamento autenticar. Credenciais rejeitadas fazem o provisionamento parar imediatamente, sem repetir tentativas e bloquear a conta.
+
 Se este laboratório já estava rodando apenas pelo Compose, faça uma parada única para recriar as bridges com nomes usados pelo Containerlab. `docker compose down` preserva os volumes:
 
 ```bash

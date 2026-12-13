@@ -15,6 +15,14 @@ token: str | None = None
 request_id = 0
 
 
+class ZabbixAPIUnavailable(RuntimeError):
+    pass
+
+
+class ZabbixAPIError(RuntimeError):
+    pass
+
+
 def rpc(method: str, params: dict[str, Any]) -> Any:
     global request_id
     request_id += 1
@@ -35,9 +43,9 @@ def rpc(method: str, params: dict[str, Any]) -> Any:
         with urllib.request.urlopen(request, timeout=60) as response:
             result = json.load(response)
     except (urllib.error.URLError, TimeoutError) as exc:
-        raise RuntimeError(f"Zabbix API indisponível: {exc}") from exc
+        raise ZabbixAPIUnavailable(f"Zabbix API indisponível: {exc}") from exc
     if "error" in result:
-        raise RuntimeError(f"Zabbix API {method}: {result['error']}")
+        raise ZabbixAPIError(f"Zabbix API {method}: {result['error']}")
     return result["result"]
 
 
@@ -51,7 +59,9 @@ def wait_for_api() -> None:
                 {"username": USERNAME, "password": PASSWORD},
             )
             return
-        except RuntimeError as exc:
+        except ZabbixAPIError as exc:
+            raise RuntimeError(f"Não foi possível autenticar no Zabbix: {exc}") from exc
+        except ZabbixAPIUnavailable as exc:
             last_error = exc
             time.sleep(5)
     raise RuntimeError(f"Não foi possível autenticar no Zabbix: {last_error}")

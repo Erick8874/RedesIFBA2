@@ -1,13 +1,49 @@
-.PHONY: up down status logs provision test validate demo restore-db restore-dns chaos-latency chaos-errors chaos-reset
+.PHONY: up down status logs provision wait-zabbix test validate demo restore-db restore-dns chaos-latency chaos-errors chaos-reset
 
 ADMIN_TOKEN ?= $(shell sed -n 's/^ADMIN_TOKEN=//p' .env 2>/dev/null | tail -n 1)
 export ADMIN_TOKEN
 
 up:
 	docker build -t clab-cafeplanalto-router:latest ./routers
+	docker compose up -d --wait db zabbix-db
+	bash scripts/sync_database_passwords.sh
 	docker compose up -d --build --remove-orphans
+	docker compose exec -T grafana sh -c 'grafana cli admin reset-admin-password "$$GF_SECURITY_ADMIN_PASSWORD"'
+	$(MAKE) provision
 	@community="$${SNMP_COMMUNITY:-$$(sed -n 's/^SNMP_COMMUNITY=//p' .env 2>/dev/null | head -n 1)}"; \
 	sudo env SNMP_COMMUNITY="$${community:-labpublic}" containerlab deploy -t cafeplanalto.clab.yml
+
+provision: wait-zabbix
+	docker compose --profile manual up -d --build --force-recreate zabbix-provision
+	@attempt=0; \
+	while :; do \
+		state="$$(docker inspect --format='{{.State.Status}}' clab-cafeplanalto-zabbix-provision 2>/dev/null || true)"; \
+		if [ "$$state" = exited ] || [ "$$state" = dead ]; then break; fi; \
+		if [ "$$attempt" -ge 120 ]; then \
+			docker compose logs --tail=80 zabbix-provision; \
+			echo "Zabbix provisioning did not finish" >&2; \
+			exit 1; \
+		fi; \
+		attempt=$$((attempt + 1)); \
+		sleep 5; \
+	done; \
+	exit_code="$$(docker inspect --format='{{.State.ExitCode}}' clab-cafeplanalto-zabbix-provision)"; \
+	if [ "$$exit_code" -ne 0 ]; then \
+		docker compose logs --tail=80 zabbix-provision; \
+		exit "$$exit_code"; \
+	fi
+
+wait-zabbix:
+	@attempt=0; \
+	while [ "$$(docker inspect --format='{{.State.Health.Status}}' clab-cafeplanalto-zabbix-web 2>/dev/null)" != healthy ]; do \
+		attempt=$$((attempt + 1)); \
+		if [ "$$attempt" -ge 60 ]; then \
+			docker compose logs --tail=80 zabbix-web; \
+			echo "Zabbix frontend did not become healthy" >&2; \
+			exit 1; \
+		fi; \
+		sleep 5; \
+	done
 
 down:
 	sudo containerlab destroy -t cafeplanalto.clab.yml
@@ -18,9 +54,6 @@ status:
 
 logs:
 	docker compose logs -f --tail=100
-
-provision:
-	docker compose run --rm zabbix-provision
 
 restore-db:
 	docker start clab-cafeplanalto-db
