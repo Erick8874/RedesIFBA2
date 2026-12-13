@@ -7,6 +7,17 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 
+def format_alert_title(alert: dict[str, object]) -> str:
+    labels = alert.get("labels", {})
+    if not isinstance(labels, dict):
+        labels = {}
+    alertname = labels.get("alertname", "Alerta")
+    severity = labels.get("severity", "info")
+    if alert.get("status") == "resolved":
+        return f"{alertname} [RESOLVIDO]"
+    return f"{alertname} [{severity}]"
+
+
 def send_notification(title: str, message: str) -> None:
     telegram_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
     telegram_chat = os.getenv("TELEGRAM_CHAT_ID", "")
@@ -26,7 +37,10 @@ def send_notification(title: str, message: str) -> None:
         request = Request(
             discord_url,
             data=body,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": "CafePlanaltoNotifier/1.0",
+            },
         )
         with urlopen(request, timeout=8) as response:
             response.read()
@@ -46,9 +60,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             payload = json.loads(self.rfile.read(length))
             for alert in payload.get("alerts", []):
-                labels = alert.get("labels", {})
                 annotations = alert.get("annotations", {})
-                title = f"{labels.get('alertname', 'Alerta')} [{labels.get('severity', 'info')}]"
+                title = format_alert_title(alert)
                 message = annotations.get("summary") or annotations.get("description", "")
                 send_notification(title, message)
             self.send_response(200)
