@@ -6,7 +6,7 @@ wait_for_interfaces() {
   for interface do
     attempts=0
     until ip link show dev "$interface" >/dev/null 2>&1; do
-      if [ "$attempts" -ge 60 ]; then
+      if [ "$attempts" -ge 180 ]; then
         echo "Interface $interface não apareceu após 60 segundos" >&2
         return 1
       fi

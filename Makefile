@@ -57,7 +57,7 @@ logs:
 
 restore-db:
 	docker start clab-cafeplanalto-db
-	docker compose up -d --force-recreate route-init-db postgres-exporter zabbix-agent-db
+	docker compose up -d --force-recreate route-init-db postgres-exporter route-init-postgres-exporter zabbix-agent-db
 
 restore-dns:
 	docker start clab-cafeplanalto-dns

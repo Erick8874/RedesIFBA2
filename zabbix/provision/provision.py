@@ -10,6 +10,8 @@ from typing import Any
 API_URL = os.getenv("ZABBIX_API_URL", "http://172.20.99.11:8080/api_jsonrpc.php")
 USERNAME = os.getenv("ZABBIX_USERNAME", "Admin")
 PASSWORD = os.getenv("ZABBIX_PASSWORD", "zabbix")
+ZABBIX_DB_HOST = os.getenv("ZABBIX_DB_HOST", "172.20.99.12")
+ZABBIX_DB_PASSWORD = os.getenv("ZABBIX_DB_PASSWORD", "zabbix-local")
 SNMP_COMMUNITY = os.getenv("SNMP_COMMUNITY", "labpublic")
 token: str | None = None
 request_id = 0
@@ -21,6 +23,36 @@ class ZabbixAPIUnavailable(RuntimeError):
 
 class ZabbixAPIError(RuntimeError):
     pass
+
+
+def reset_admin_password() -> None:
+    import bcrypt
+    import psycopg
+
+    password_hash = bcrypt.hashpw(
+        PASSWORD.encode(),
+        bcrypt.gensalt(rounds=10),
+    ).decode()
+    with psycopg.connect(
+        dbname="zabbix",
+        user="zabbix",
+        password=ZABBIX_DB_PASSWORD,
+        host=ZABBIX_DB_HOST,
+    ) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE users
+                SET passwd = %s,
+                    attempt_failed = 0,
+                    attempt_clock = 0,
+                    attempt_ip = ''
+                WHERE username = 'Admin'
+                """,
+                (password_hash,),
+            )
+            if cursor.rowcount != 1:
+                raise RuntimeError("Usuário Admin não encontrado no banco do Zabbix")
 
 
 def rpc(method: str, params: dict[str, Any]) -> Any:
@@ -572,6 +604,7 @@ return result;
 
 
 def main() -> None:
+    reset_admin_password()
     wait_for_api()
     group_id = ensure_group("Café Planalto")
     linux_template = get_template(["Linux by Zabbix agent"])
