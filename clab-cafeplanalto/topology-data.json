@@ -36,7 +36,7 @@
       "mac-address": "",
       "labels": {
         "clab-git-branch": "main",
-        "clab-git-hash": "accf7e1",
+        "clab-git-hash": "d9a30ef",
         "clab-mgmt-net-bridge": "cp-oob",
         "clab-node-group": "",
         "clab-node-kind": "bridge",
@@ -69,7 +69,7 @@
       "mac-address": "",
       "labels": {
         "clab-git-branch": "main",
-        "clab-git-hash": "accf7e1",
+        "clab-git-hash": "d9a30ef",
         "clab-mgmt-net-bridge": "cp-oob",
         "clab-node-group": "",
         "clab-node-kind": "bridge",
@@ -102,7 +102,7 @@
       "mac-address": "",
       "labels": {
         "clab-git-branch": "main",
-        "clab-git-hash": "accf7e1",
+        "clab-git-hash": "d9a30ef",
         "clab-mgmt-net-bridge": "cp-oob",
         "clab-node-group": "",
         "clab-node-kind": "bridge",
@@ -135,7 +135,7 @@
       "mac-address": "",
       "labels": {
         "clab-git-branch": "main",
-        "clab-git-hash": "accf7e1",
+        "clab-git-hash": "d9a30ef",
         "clab-mgmt-net-bridge": "cp-oob",
         "clab-node-group": "",
         "clab-node-kind": "bridge",
@@ -168,7 +168,7 @@
       "mac-address": "",
       "labels": {
         "clab-git-branch": "main",
-        "clab-git-hash": "accf7e1",
+        "clab-git-hash": "d9a30ef",
         "clab-mgmt-net-bridge": "cp-oob",
         "clab-node-group": "",
         "clab-node-kind": "linux",
@@ -207,7 +207,7 @@
       "mac-address": "",
       "labels": {
         "clab-git-branch": "main",
-        "clab-git-hash": "accf7e1",
+        "clab-git-hash": "d9a30ef",
         "clab-mgmt-net-bridge": "cp-oob",
         "clab-node-group": "",
         "clab-node-kind": "linux",
@@ -235,13 +235,13 @@
         "a": {
           "node": "r-matriz",
           "interface": "eth1",
-          "mac": "aa:c1:ab:80:8c:6a",
+          "mac": "aa:c1:ab:a6:4f:bb",
           "peer": "z"
         },
         "z": {
           "node": "cp-wan",
           "interface": "wan-rm",
-          "mac": "aa:c1:ab:0c:fa:38",
+          "mac": "aa:c1:ab:cc:4a:58",
           "peer": "a"
         }
       }
@@ -251,13 +251,13 @@
         "a": {
           "node": "r-filial",
           "interface": "eth1",
-          "mac": "aa:c1:ab:1c:ce:36",
+          "mac": "aa:c1:ab:38:e0:f3",
           "peer": "z"
         },
         "z": {
           "node": "cp-wan",
           "interface": "wan-rf",
-          "mac": "aa:c1:ab:11:ee:7b",
+          "mac": "aa:c1:ab:7e:b3:11",
           "peer": "a"
         }
       }
@@ -267,13 +267,13 @@
         "a": {
           "node": "r-matriz",
           "interface": "eth2",
-          "mac": "aa:c1:ab:b1:aa:c2",
+          "mac": "aa:c1:ab:66:e4:5d",
           "peer": "z"
         },
         "z": {
           "node": "cp-services",
           "interface": "svc-rm",
-          "mac": "aa:c1:ab:a7:ff:25",
+          "mac": "aa:c1:ab:73:3e:c1",
           "peer": "a"
         }
       }
@@ -283,13 +283,13 @@
         "a": {
           "node": "r-matriz",
           "interface": "eth3",
-          "mac": "aa:c1:ab:bd:9e:2f",
+          "mac": "aa:c1:ab:91:18:db",
           "peer": "z"
         },
         "z": {
           "node": "cp-mgmt",
           "interface": "mgmt-rm",
-          "mac": "aa:c1:ab:02:43:33",
+          "mac": "aa:c1:ab:c7:08:17",
           "peer": "a"
         }
       }
@@ -299,13 +299,13 @@
         "a": {
           "node": "r-filial",
           "interface": "eth2",
-          "mac": "aa:c1:ab:68:32:bd",
+          "mac": "aa:c1:ab:1e:57:f7",
           "peer": "z"
         },
         "z": {
           "node": "cp-branch",
           "interface": "branch-rf",
-          "mac": "aa:c1:ab:4c:f9:87",
+          "mac": "aa:c1:ab:76:46:95",
           "peer": "a"
         }
       }
